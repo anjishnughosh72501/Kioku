@@ -25,7 +25,6 @@ retro.db
 !.env.example
 
 # Python
-start.py
 __pycache__/
 *.py[cod]
 *$py.class
