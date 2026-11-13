@@ -14,7 +14,6 @@ import 'package:go_router/go_router.dart';
 import 'package:photo_view/photo_view.dart';
 import 'package:share_plus/share_plus.dart';
 
-import 'package:flutter_mobile/core/drive/app_drive.dart';
 import 'package:flutter_mobile/core/models/memory.dart';
 import 'package:flutter_mobile/core/providers.dart';
 import 'package:flutter_mobile/core/storage/local_storage_service.dart';
@@ -209,7 +208,7 @@ class _PhotoViewerScreenState extends ConsumerState<PhotoViewerScreen>
       throw Exception('Photo not found on device');
     }
 
-    return await AppDrive.instance.photoBytes(mediaId);
+    throw Exception('Photo not found on device: $mediaId');
   }
 
   void _showMoreMenu(BuildContext context, KiokuMemory? item) {

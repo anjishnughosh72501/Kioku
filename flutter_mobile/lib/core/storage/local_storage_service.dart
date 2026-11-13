@@ -201,22 +201,22 @@ class LocalStorageService {
   /// Add a member to an album
   Future<void> addAlbumMember(
     String albumId,
-    String friendCode, {
+    String memberId, {
     String? displayName,
     String role = 'member',
   }) async {
     final prefs = await SharedPreferences.getInstance();
     final members = await getAlbumMembers(albumId);
-    if (members.any((m) => m.email == friendCode || m.displayName == displayName)) {
+    if (members.any((m) => m.email == memberId || m.displayName == displayName)) {
       return;
     }
 
     final updated = [
       ...members,
       AlbumMember(
-        email: friendCode,
+        email: memberId,
         role: role,
-        displayName: displayName ?? friendCode,
+        displayName: displayName ?? memberId,
       ),
     ];
 
@@ -233,10 +233,10 @@ class LocalStorageService {
   }
 
   /// Removes a member from an album and rotates the collection key (AEK)
-  Future<void> removeAlbumMember(String albumId, String friendCode) async {
+  Future<void> removeAlbumMember(String albumId, String memberId) async {
     final prefs = await SharedPreferences.getInstance();
     final members = await getAlbumMembers(albumId);
-    final updated = members.where((m) => m.email != friendCode).toList();
+    final updated = members.where((m) => m.email != memberId).toList();
 
     await prefs.setString(
       'album_members_$albumId',

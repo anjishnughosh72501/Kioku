@@ -327,24 +327,6 @@ class HeroMemoryCard extends ConsumerWidget {
                       const SizedBox(height: 6),
                     ],
 
-                    // Author line
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.person_outline_rounded,
-                          size: 13,
-                          color: Colors.white.withValues(alpha: 0.75),
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          'Captured by ${item.uploaderLabel}',
-                          style: TextStyle(
-                            color: Colors.white.withValues(alpha: 0.75),
-                            fontSize: 11,
-                          ),
-                        ),
-                      ],
-                    ),
                   ],
                 ),
               ),

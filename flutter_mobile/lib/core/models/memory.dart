@@ -1,10 +1,7 @@
-/// Local models for Kioku memories and albums, backed by Google Drive.
+/// Local models for Kioku memories and albums.
 library;
 
-import 'package:googleapis/drive/v3.dart' as drive;
-
-/// An album is a folder in the signed-in user's (or a friend's) Drive.
-/// Folder names are prefixed with [Album.prefix] so they are easy to find.
+/// An album is a collection of diary entries.
 class Album {
   const Album({
     required this.id,
@@ -13,23 +10,13 @@ class Album {
     this.storageType = 'local',
   });
 
-  static const String prefix = 'Kioku · ';
-
   final String id;
   final String name;
   final String? thumbnailPath;
   final String storageType;
 
-  static Album fromDriveFolder(drive.File f) {
-    final raw = f.name?.toString() ?? '';
-    final name = raw.startsWith(prefix) ? raw.substring(prefix.length) : raw;
-    return Album(id: f.id ?? '', name: name, storageType: 'drive');
-  }
-
-  /// Display name without the Kioku prefix.
+  /// Display name.
   String get title => name;
-
-  static String driveName(String albumName) => '$prefix$albumName';
 
   Album copyWith({
     String? id,
@@ -46,7 +33,7 @@ class Album {
   }
 }
 
-/// A person the album folder is shared with.
+/// A person the album folder is shared with (legacy model).
 class AlbumMember {
   const AlbumMember({
     required this.email,
@@ -55,11 +42,11 @@ class AlbumMember {
   });
 
   final String email;
-  final String role; // 'writer' | 'reader' | 'owner'
+  final String role;
   final String? displayName;
 }
 
-/// A single memory (photo/video file on Drive) with app metadata.
+/// A single memory with app metadata.
 class KiokuMemory {
   const KiokuMemory({
     required this.id,
@@ -145,7 +132,7 @@ class KiokuMemory {
     if (uploaderName != null && uploaderName!.isNotEmpty) return uploaderName!;
     final email = uploaderEmail ?? driveOwnerEmail;
     if (email != null && email.isNotEmpty) return email.split('@').first;
-    return 'Anon';
+    return 'Me';
   }
 
   Map<String, dynamic> toMetadataMap() {
@@ -180,30 +167,6 @@ class KiokuMemory {
       driveOwnerEmail: null,
       sizeBytes: (metadata['size_bytes'] as num?)?.toInt(),
       localPath: localPath,
-    );
-  }
-
-  factory KiokuMemory.fromDrive(drive.File f) {
-    final props = f.appProperties ?? const <String, String>{};
-    final taken =
-        props['taken_at'] ??
-        f.createdTime?.toString() ??
-        DateTime.now().toUtc().toIso8601String();
-    return KiokuMemory(
-      id: f.id ?? '',
-      fileName: f.name ?? '',
-      mimeType: f.mimeType ?? 'application/octet-stream',
-      caption: props['caption'],
-      takenAtIso: taken,
-      uploaderName: props['uploader_name'],
-      uploaderEmail: props['uploader_email'],
-      addedAt: DateTime.tryParse(f.createdTime?.toString() ?? '') ?? DateTime.now(),
-      thumbnailUrl: f.thumbnailLink,
-      driveOwnerEmail:
-          (f.owners != null && f.owners!.isNotEmpty)
-              ? f.owners!.first.emailAddress
-              : null,
-      sizeBytes: int.tryParse(f.size ?? ''),
     );
   }
 }

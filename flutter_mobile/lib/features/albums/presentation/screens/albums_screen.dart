@@ -163,7 +163,7 @@ class AlbumsScreen extends ConsumerWidget {
         KiokuEmptyState(
           icon: Icons.photo_library_outlined,
           title: 'No albums yet',
-          subtitle: 'Create an album to organize your photos and share with close friends.',
+          subtitle: 'Create an album to organize your photos and stories.',
           buttonText: 'Create First Album',
           onButtonPressed: () => CreateAlbumDialog.show(context),
         ),

@@ -1,5 +1,4 @@
-/// FeedScreen — day-grouped memory feed for the active album, backed by the
-/// signed-in user's own Google Drive.
+/// FeedScreen — day-grouped memory feed for the active album in the personal diary.
 library;
 
 import 'package:flutter/material.dart';
@@ -10,21 +9,14 @@ import 'package:go_router/go_router.dart';
 import 'package:flutter_mobile/core/models/memory.dart';
 import 'package:flutter_mobile/core/providers.dart';
 import 'package:flutter_mobile/core/theme/index.dart';
-import 'package:flutter_mobile/features/auth/presentation/controllers/auth_controller.dart';
 import 'package:flutter_mobile/features/feed/presentation/controllers/feed_controller.dart';
 import 'package:flutter_mobile/features/feed/presentation/widgets/memory_card.dart';
-
 import 'package:flutter_mobile/features/feed/presentation/widgets/album_dropdown.dart';
 import 'package:flutter_mobile/features/auth/presentation/widgets/username_dialog.dart';
-
-import 'package:flutter_mobile/features/friends/presentation/controllers/friends_controller.dart';
-import 'package:flutter_mobile/features/friends/presentation/widgets/invite_accept_dialog.dart';
-import 'package:flutter_mobile/core/services/deep_link_service.dart';
 import 'package:flutter_mobile/shared/design_system/index.dart';
 import 'package:flutter_mobile/shared/widgets/clay_card.dart';
 import 'package:flutter_mobile/shared/widgets/create_album_dialog.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-
 
 class FeedScreen extends ConsumerStatefulWidget {
   const FeedScreen({super.key});
@@ -49,34 +41,13 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
           }
         });
       }
-      final pendingInvite = prefs.getString('pending_invite_code');
-      if (pendingInvite != null && pendingInvite.isNotEmpty) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) {
-            InviteAcceptDialog.show(context, pendingInvite);
-          }
-        });
-      }
-      final pendingLink = prefs.getString('pending_deep_link');
-      if (pendingLink != null && pendingLink.isNotEmpty) {
-        prefs.remove('pending_deep_link');
-        final uri = Uri.tryParse(pendingLink);
-        if (uri != null) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) {
-              DeepLinkService.handleIncomingUri(uri: uri, ref: ref, context: context);
-            }
-          });
-        }
-      }
-      prefs.setBool('first_startup_completed', true);
     });
   }
 
   void _onScroll() {
     if (_scrollController.hasClients) {
-      final max = _scrollController.position.maxScrollExtent;
       final current = _scrollController.offset;
+      final max = _scrollController.position.maxScrollExtent;
       if (FeedController.shouldPrefetch(offset: current, maxScrollExtent: max)) {
         ref.read(memoriesProvider.notifier).loadMore();
       }
@@ -95,7 +66,6 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
     final colors = context.kiokuColors;
     final typography = Theme.of(context).textTheme;
     final memoriesAsync = ref.watch(memoriesProvider);
-    final authState = ref.watch(authControllerProvider);
 
     return Scaffold(
       backgroundColor: colors.background,
@@ -120,7 +90,7 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
                 expandedHeight: 88,
                 flexibleSpace: FlexibleSpaceBar(
                   collapseMode: CollapseMode.parallax,
-                  background: _buildHeader(authState, colors, typography)
+                  background: _buildHeader(colors, typography)
                       .animate()
                       .fadeIn(duration: 350.ms)
                       .slideY(begin: -0.06, end: 0, duration: 300.ms),
@@ -135,15 +105,10 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
   }
 
   Widget _buildHeader(
-    AuthState authState,
     AppColors colors,
     TextTheme typography,
   ) {
-    final profile = ref.watch(userProfileProvider);
-    final storedName = profile.username;
-    final firstName = storedName.isNotEmpty && storedName != 'Storyteller'
-        ? storedName
-        : (authState.displayName?.trim().split(' ').first ?? 'Friend');
+    final username = ref.watch(usernameProvider);
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(
@@ -180,7 +145,7 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Konnichiwa $firstName!',
+                  'Konnichiwa $username!',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: typography.displayMedium?.copyWith(
@@ -200,30 +165,6 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
               ],
             ),
           ),
-          Consumer(
-            builder: (context, ref, _) {
-              final unread = ref.watch(friendsUnreadBadgeProvider);
-              return IconButton(
-                tooltip: 'Friends & Connections',
-                icon: Badge(
-                  isLabelVisible: unread > 0,
-                  label: Text('$unread', style: const TextStyle(fontSize: 10)),
-                  backgroundColor: colors.primary,
-                  child: Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: colors.surfaceContainer,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: colors.divider),
-                    ),
-                    child: Icon(Icons.people_alt_outlined, size: 20, color: colors.ink),
-                  ),
-                ),
-                onPressed: () => context.push('/friends'),
-              );
-            },
-          ),
         ],
       ),
     );
@@ -240,33 +181,21 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
 
     if (loading) {
       return [
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(
-            AppTheme.spacingMd,
-            AppTheme.spacingSm,
-            AppTheme.spacingMd,
-            24,
-          ),
-          sliver: SliverList(
-            delegate: SliverChildBuilderDelegate(
-              (context, index) => Padding(
-                padding: const EdgeInsets.only(bottom: AppTheme.spacingMd),
-                child: index == 0
-                    ? const MemorySkeleton(isHero: true)
-                    : const MemorySkeleton(),
-              ),
-              childCount: 3,
-            ),
+        const SliverFillRemaining(
+          hasScrollBody: false,
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: AppTheme.spacingMd),
+            child: MemorySkeleton(),
           ),
         ),
       ];
     }
 
-    if (error != null && items.isEmpty) {
+    if (error != null) {
       return [
         SliverFillRemaining(
           hasScrollBody: false,
-          child: _buildErrorState(error.toString(), colors, typography),
+          child: _buildErrorState(error, colors, typography),
         ),
       ];
     }
@@ -275,128 +204,125 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
       return [
         SliverFillRemaining(
           hasScrollBody: false,
-          child: _buildEmptyState(colors, typography)
-              .animate()
-              .fadeIn(delay: 300.ms, duration: 300.ms),
+          child: _buildEmptyState(colors, typography),
         ),
       ];
     }
 
-    final groups = ref.watch(groupedMemoriesProvider);
-    final albumsList = ref.watch(albumsProvider).valueOrNull ?? [];
-    final activeAlbumId = ref.watch(activeAlbumProvider);
-    final currentAlbumName = albumsList.where((a) => a.id == activeAlbumId).firstOrNull?.title;
+    final grouped = ref.watch(groupedMemoriesProvider);
 
-    final flatItems = <_FeedEntry>[];
-    for (final group in groups) {
-      flatItems.add(_FeedDayHeaderEntry(group.day));
-      for (final item in group.items) {
-        flatItems.add(_FeedMemoryEntry(item));
+    final entries = <_FeedEntry>[];
+    for (final group in grouped) {
+      entries.add(_FeedDayHeaderEntry(group.day));
+      for (final memory in group.items) {
+        entries.add(_FeedMemoryEntry(memory));
       }
     }
-    final isPaginating = ref.watch(isPaginatingMemoriesProvider);
 
     return [
       SliverPadding(
-        padding: const EdgeInsets.only(bottom: 24),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppTheme.spacingMd,
+          vertical: AppTheme.spacingSm,
+        ),
         sliver: SliverList(
           delegate: SliverChildBuilderDelegate(
             (context, index) {
-              final entry = flatItems[index];
+              final entry = entries[index];
+
               if (entry is _FeedDayHeaderEntry) {
-                return Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    AppTheme.spacingMd,
-                    AppTheme.spacingMd,
-                    AppTheme.spacingMd,
-                    AppTheme.spacingSm,
-                  ),
-                  child: _buildDayHeader(entry.day, colors, typography),
-                );
-              } else if (entry is _FeedMemoryEntry) {
-                final isFirstMemory = entry.memory.id == items.first.id;
-                final card = Padding(
-                  key: ValueKey(entry.memory.id),
-                  padding: const EdgeInsets.fromLTRB(
-                    AppTheme.spacingMd,
-                    0,
-                    AppTheme.spacingMd,
-                    AppTheme.spacingMd,
-                  ),
-                  child: isFirstMemory
-                      ? HeroMemoryCard(
-                          item: entry.memory,
-                          badgeLabel: "TODAY'S MEMORY",
-                          albumName: entry.memory.albumName ??
-                              albumsList.where((a) => a.id == entry.memory.albumId).firstOrNull?.title ??
-                              currentAlbumName,
-                        )
-                      : MemoryCard(
-                          item: entry.memory,
-                          colors: colors,
-                          typography: typography,
-                          albumName: entry.memory.albumName ??
-                              albumsList.where((a) => a.id == entry.memory.albumId).firstOrNull?.title ??
-                              currentAlbumName,
-                        ),
-                );
-                final disableAnims = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-                if (disableAnims) return card;
-                return card
-                    .animate()
-                    .fadeIn(
-                      delay: (index * 35).clamp(0, 350).ms,
-                      duration: 320.ms,
-                    )
-                    .slideY(
-                      begin: 0.08,
-                      end: 0,
-                      duration: 320.ms,
-                      curve: Curves.easeOutCubic,
-                    );
+                return _buildDayHeader(entry.day, colors, typography);
               }
+
+              if (entry is _FeedMemoryEntry) {
+                final memory = entry.memory;
+                return Padding(
+                  key: ValueKey('memory_${memory.id}'),
+                  padding: const EdgeInsets.only(bottom: AppTheme.spacingMd),
+                  child: MemoryCard(
+                    item: memory,
+                    colors: colors,
+                    typography: typography,
+                  ),
+                );
+              }
+
               return const SizedBox.shrink();
             },
-            childCount: flatItems.length,
+            childCount: entries.length,
           ),
         ),
       ),
-      if (isPaginating)
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: AppTheme.spacingMd),
-            child: Center(
-              child: SizedBox(
-                width: 24,
-                height: 24,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: colors.primary,
+      Consumer(
+        builder: (context, ref, _) {
+          final isPaginating = ref.watch(isPaginatingMemoriesProvider);
+          if (!isPaginating) return const SliverToBoxAdapter(child: SizedBox(height: 80));
+          return SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 24),
+              child: Center(
+                child: SizedBox(
+                  width: 24,
+                  height: 24,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.2,
+                    valueColor: AlwaysStoppedAnimation<Color>(colors.primary),
+                  ),
                 ),
               ),
             ),
-          ),
-        ),
-      const SliverToBoxAdapter(
-        child: SizedBox(height: 96),
+          );
+        },
       ),
     ];
   }
 
-  String _dayLabel(DateTime day) {
+  Widget _buildDayHeader(DateTime day, AppColors colors, TextTheme typography) {
+    return Padding(
+      padding: const EdgeInsets.only(
+        top: AppTheme.spacingLg,
+        bottom: AppTheme.spacingSm,
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+            decoration: BoxDecoration(
+              color: colors.primary.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Text(
+              _formatDayHeader(day),
+              style: typography.bodySmall?.copyWith(
+                color: colors.primary,
+                fontWeight: FontWeight.w600,
+                fontSize: 11,
+              ),
+            ),
+          ),
+          const SizedBox(width: AppTheme.spacingSm),
+          Expanded(
+            child: Divider(
+              color: colors.divider,
+              thickness: 0.8,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _formatDayHeader(DateTime day) {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
-    final memoryDay = DateTime(day.year, day.month, day.day);
-    final diffDays = today.difference(memoryDay).inDays;
+    final yesterday = today.subtract(const Duration(days: 1));
+    final target = DateTime(day.year, day.month, day.day);
 
-    if (diffDays == 0) return 'Today';
-    if (diffDays == 1) return 'Yesterday';
-    if (diffDays > 1 && diffDays < 7) {
-      const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-      return 'This ${days[day.weekday - 1]}';
-    }
+    if (target == today) return 'Today';
+    if (target == yesterday) return 'Yesterday';
 
-    const months = [
+    final weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    final months = [
       'Jan',
       'Feb',
       'Mar',
@@ -410,44 +336,37 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
       'Nov',
       'Dec',
     ];
-    return '${months[day.month - 1]} ${day.day}, ${day.year}';
+
+    final wd = weekdays[day.weekday - 1];
+    final m = months[day.month - 1];
+    return '$wd, $m ${day.day}${day.year != now.year ? ', ${day.year}' : ''}';
   }
 
-  Widget _buildDayHeader(DateTime day, AppColors colors, TextTheme typography) {
-    return Row(
-      children: [
-        Text(
-          _dayLabel(day),
-          style: typography.displaySmall?.copyWith(
-            fontSize: 20,
-            fontWeight: FontWeight.w600,
-            color: colors.ink,
-          ),
-        ),
-        const SizedBox(width: AppTheme.spacingSm),
-        Expanded(child: Divider(color: colors.divider)),
-      ],
-    );
-  }
-
-  Widget _buildErrorState(String message, AppColors colors, TextTheme typography) {
+  Widget _buildErrorState(Object error, AppColors colors, TextTheme typography) {
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(AppTheme.spacingXxl),
+        padding: const EdgeInsets.all(AppTheme.spacingXl),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.cloud_off_outlined, size: 56, color: colors.inkMuted),
-            const SizedBox(height: AppTheme.spacingLg),
+            Icon(Icons.lock_clock_outlined, size: 48, color: colors.inkSubtle),
+            const SizedBox(height: AppTheme.spacingMd),
             Text(
-              message,
+              'Could not load diary',
+              style: typography.headlineSmall?.copyWith(
+                color: colors.ink,
+                fontSize: 18,
+              ),
+            ),
+            const SizedBox(height: AppTheme.spacingSm),
+            Text(
+              error.toString(),
               textAlign: TextAlign.center,
               style: typography.bodyMedium?.copyWith(color: colors.inkMuted),
             ),
             const SizedBox(height: AppTheme.spacingLg),
             ClayButton(
               label: 'Retry',
-              variant: ClayButtonVariant.secondary,
               onPressed: () => ref.read(memoriesProvider.notifier).refresh(),
             ),
           ],
@@ -458,20 +377,15 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
 
   Widget _buildEmptyState(AppColors colors, TextTheme typography) {
     final albums = ref.watch(albumsProvider).valueOrNull ?? [];
-    final activeAlbumId = ref.watch(activeAlbumProvider);
-    final activeAlbum = albums.where((a) => a.id == activeAlbumId).firstOrNull ??
-        (albums.isNotEmpty ? albums.first : null);
     final hasAlbums = albums.isNotEmpty;
 
     return KiokuEmptyState(
-      icon: hasAlbums ? Icons.photo_library_outlined : Icons.auto_stories_outlined,
-      title: 'No memories yet',
+      icon: hasAlbums ? Icons.add_photo_alternate_outlined : Icons.collections_bookmark_outlined,
+      title: hasAlbums ? 'Your diary is ready' : 'Start your diary',
       subtitle: hasAlbums
-          ? (activeAlbum != null
-              ? 'Capture your first memory in "${activeAlbum.title}"'
-              : 'Capture your first memory to get started')
-          : 'Create your first album to get started preserving memories.',
-      buttonText: hasAlbums ? 'Add a memory' : 'Create your first album',
+          ? 'Tap the button below to add your first photo or story.'
+          : 'Create your first album to begin preserving memories.',
+      buttonText: hasAlbums ? 'Add Entry' : 'Create Album',
       onButtonPressed: () async {
         if (hasAlbums) {
           context.push('/upload');

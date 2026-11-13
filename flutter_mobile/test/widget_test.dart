@@ -1,4 +1,4 @@
-// Kioku smoke test — verifies the app boots to onboarding or join screen.
+// Kioku smoke test — verifies the app boots to onboarding or feed screen.
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -27,11 +27,11 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(find.text('Zero-Knowledge Privacy'), findsOneWidget);
+    expect(find.text('Private On Your Device'), findsOneWidget);
     expect(find.text('Continue'), findsOneWidget);
   });
 
-  testWidgets('App boots to Join screen when onboarding is completed on first startup', (WidgetTester tester) async {
+  testWidgets('App boots directly to Feed when onboarding is completed on first startup', (WidgetTester tester) async {
     SharedPreferences.setMockInitialValues({'kioku_onboarding_done': true});
 
     await tester.pumpWidget(const ProviderScope(child: KiokuApp()));
@@ -40,7 +40,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(find.textContaining('Kioku'), findsWidgets);
+    expect(find.byType(FeedScreen), findsOneWidget);
   });
 
   testWidgets('App boots directly to Feed on later startups without showing Join or Onboarding', (WidgetTester tester) async {

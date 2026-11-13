@@ -136,16 +136,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
           throw Exception('Local video file not found');
         }
       } else {
-        // Resolve the current Drive token, then stream with it in the header.
-        final token = await ref.read(driveAuthTokenProvider.future);
-        final uri = Uri.parse(
-          'https://www.googleapis.com/drive/v3/files/${widget.mediaId}?alt=media',
-        );
-
-        controller = VideoPlayerController.networkUrl(
-          uri,
-          httpHeaders: {'Authorization': 'Bearer $token'},
-        );
+        throw Exception('Video not found on device');
       }
 
       _videoController = controller;

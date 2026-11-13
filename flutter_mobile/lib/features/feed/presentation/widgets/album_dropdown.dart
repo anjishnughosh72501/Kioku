@@ -5,7 +5,6 @@ import 'package:flutter_mobile/core/models/memory.dart';
 import 'package:flutter_mobile/core/providers.dart';
 import 'package:flutter_mobile/core/theme/index.dart';
 import 'package:flutter_mobile/shared/widgets/create_album_dialog.dart';
-import 'package:share_plus/share_plus.dart';
 
 /// Compact album switcher shown in the feed header.
 class AlbumDropdown extends ConsumerWidget {
@@ -30,32 +29,34 @@ class AlbumDropdown extends ConsumerWidget {
         ? colors.withAlbumTint(activeAlbumId!)
         : colors;
 
+    final label = isAll ? 'All Memories' : (current?.title ?? 'Album');
+
     return InkWell(
       onTap: () => _showPicker(context, ref),
-      borderRadius: BorderRadius.circular(AppTheme.radiusPill),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1.5),
-        decoration: BoxDecoration(
-          color: effectiveColors.accentSoft,
-          borderRadius: BorderRadius.circular(AppTheme.radiusPill),
-          border: Border.all(color: effectiveColors.primary.withValues(alpha: 0.2), width: 0.5),
-        ),
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             Flexible(
               child: Text(
-                isAll ? 'All updates' : (current?.title ?? 'Pick an album'),
+                label,
+                maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: typography.bodySmall?.copyWith(
-                  color: effectiveColors.primaryDark,
+                style: typography.bodyMedium?.copyWith(
+                  color: effectiveColors.accentDark,
                   fontWeight: FontWeight.w600,
-                  fontSize: 11,
+                  fontSize: 13,
                 ),
               ),
             ),
-            const SizedBox(width: 2),
-            Icon(Icons.arrow_drop_down, size: 16, color: effectiveColors.primaryDark),
+            const SizedBox(width: 4),
+            Icon(
+              Icons.keyboard_arrow_down_rounded,
+              size: 18,
+              color: effectiveColors.accentDark,
+            ),
           ],
         ),
       ),
@@ -63,59 +64,63 @@ class AlbumDropdown extends ConsumerWidget {
   }
 
   void _showPicker(BuildContext context, WidgetRef ref) {
-    final isAll = activeAlbumId == null || activeAlbumId == 'all' || activeAlbumId!.isEmpty;
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: colors.surfaceContainer,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(AppTheme.radiusCard)),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppTheme.radiusModal)),
       ),
+      backgroundColor: colors.surfaceContainer,
       builder: (sheetContext) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.all(AppTheme.spacingMd),
+              padding: const EdgeInsets.fromLTRB(
+                AppTheme.spacingLg,
+                AppTheme.spacingLg,
+                AppTheme.spacingLg,
+                AppTheme.spacingSm,
+              ),
               child: Text(
-                'Filter Feed',
-                style: typography.headlineSmall?.copyWith(color: colors.ink),
+                'Switch Album',
+                style: typography.headlineSmall?.copyWith(
+                  color: colors.ink,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
             ListTile(
               leading: Icon(
-                Icons.dynamic_feed_outlined,
-                color: isAll ? colors.primaryDark : colors.inkMuted,
+                Icons.collections_bookmark_outlined,
+                color: activeAlbumId == null ? colors.primary : colors.inkMuted,
               ),
               title: Text(
-                'All updates',
+                'All Memories',
                 style: typography.bodyMedium?.copyWith(
                   color: colors.ink,
-                  fontWeight: isAll ? FontWeight.w600 : FontWeight.w400,
+                  fontWeight: activeAlbumId == null ? FontWeight.w700 : FontWeight.w500,
                 ),
               ),
-              trailing: isAll
-                  ? Icon(Icons.check_circle, color: colors.primaryDark, size: 20)
+              trailing: activeAlbumId == null
+                  ? Icon(Icons.check_circle, color: colors.primary, size: 20)
                   : null,
               onTap: () {
                 ref.read(activeAlbumProvider.notifier).set(null);
                 Navigator.of(sheetContext).pop();
               },
             ),
+            const Divider(height: 1),
             ...albums.map((album) {
               final selected = album.id == activeAlbumId;
               final rowColors = colors.withAlbumTint(album.id);
               return ListTile(
-                title: Text(
-                  album.title,
-                  style: typography.bodyMedium?.copyWith(
-                    color: colors.ink,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                  ),
-                ),
                 leading: Container(
-                  padding: const EdgeInsets.all(6),
+                  width: 32,
+                  height: 32,
                   decoration: BoxDecoration(
-                    color: selected ? rowColors.accentSoft : colors.surfaceContainerLow,
+                    color: rowColors.primary.withValues(alpha: 0.15),
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Icon(
@@ -124,27 +129,16 @@ class AlbumDropdown extends ConsumerWidget {
                     size: 20,
                   ),
                 ),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton(
-                      icon: Icon(Icons.share_outlined, size: 18, color: colors.accentDark),
-                      tooltip: 'Invite friends to album',
-                      onPressed: () {
-                        final userProfile = ref.read(userProfileProvider);
-                        final link = 'https://kioku.app/invite?albumId=${album.id}&albumName=${Uri.encodeComponent(album.title)}&friendCode=${Uri.encodeComponent(userProfile.friendCode)}&from=${Uri.encodeComponent(userProfile.username)}';
-                        final appUri = 'kioku://invite?albumId=${album.id}&albumName=${Uri.encodeComponent(album.title)}&friendCode=${Uri.encodeComponent(userProfile.friendCode)}&from=${Uri.encodeComponent(userProfile.username)}';
-                        Share.share(
-                          'Join my memory album "${album.title}" on Kioku!\n\n'
-                          'Tap to open and join:\n$link\n\n'
-                          'Or app link: $appUri',
-                          subject: 'Kioku Memory Album: ${album.title}',
-                        );
-                      },
-                    ),
-                    if (selected) Icon(Icons.check_circle, color: rowColors.primaryDark, size: 20),
-                  ],
+                title: Text(
+                  album.title,
+                  style: typography.bodyMedium?.copyWith(
+                    color: colors.ink,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  ),
                 ),
+                trailing: selected
+                    ? Icon(Icons.check_circle, color: rowColors.primaryDark, size: 20)
+                    : null,
                 onTap: () {
                   ref.read(activeAlbumProvider.notifier).set(album.id);
                   Navigator.of(sheetContext).pop();
@@ -153,7 +147,10 @@ class AlbumDropdown extends ConsumerWidget {
             }),
             ListTile(
               leading: Icon(Icons.create_new_folder_outlined, color: colors.accent),
-              title: Text('New album…', style: typography.bodyMedium?.copyWith(color: colors.accentDark)),
+              title: Text(
+                'New album…',
+                style: typography.bodyMedium?.copyWith(color: colors.accentDark),
+              ),
               onTap: () async {
                 Navigator.of(sheetContext).pop();
                 final name = await CreateAlbumDialog.show(context);

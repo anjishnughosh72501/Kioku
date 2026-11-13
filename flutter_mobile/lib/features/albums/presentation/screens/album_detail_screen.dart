@@ -1,21 +1,17 @@
+/// AlbumDetailScreen — Displays the memories for a specific album in a 2x2 grid.
+library;
+
 import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:share_plus/share_plus.dart';
 
-import 'package:flutter_mobile/core/drive/app_drive.dart';
 import 'package:flutter_mobile/core/models/memory.dart';
 import 'package:flutter_mobile/core/providers.dart';
-import 'package:flutter_mobile/core/services/invite_service.dart';
 import 'package:flutter_mobile/core/theme/index.dart';
-import 'package:flutter_mobile/shared/design_system/index.dart';
-import 'package:flutter_mobile/shared/widgets/clay_card.dart';
 import 'package:flutter_mobile/shared/widgets/drive_thumb.dart';
-
-
+import 'package:flutter_mobile/shared/design_system/index.dart';
 
 class AlbumDetailScreen extends ConsumerStatefulWidget {
   const AlbumDetailScreen({
@@ -32,44 +28,6 @@ class AlbumDetailScreen extends ConsumerStatefulWidget {
 }
 
 class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
-  late Future<List<AlbumMember>> _membersFuture;
-
-  @override
-  void initState() {
-    super.initState();
-    _membersFuture = AppDrive.instance.albumMembers(widget.albumId);
-  }
-
-  Future<String> _buildInviteUrl(String title) async {
-    final userProfile = ref.read(userProfileProvider);
-    String claimParams = '';
-    try {
-      final claim = await InviteService.instance.createInviteClaim(albumId: widget.albumId);
-      if (claim != null) {
-        if (claim.claimToken.isNotEmpty) {
-          claimParams += '&claim=${Uri.encodeComponent(claim.claimToken)}';
-        }
-        if (claim.inviterPubKey.isNotEmpty) {
-          claimParams += '&pubKey=${Uri.encodeComponent(claim.inviterPubKey)}';
-        }
-      }
-    } catch (_) {}
-
-    return 'https://kioku.app/invite?albumId=${widget.albumId}&albumName=${Uri.encodeComponent(title)}&friendCode=${Uri.encodeComponent(userProfile.friendCode)}&from=${Uri.encodeComponent(userProfile.username)}$claimParams';
-  }
-
-  Future<void> _shareInviteLink(String title) async {
-    final link = await _buildInviteUrl(title);
-    final appUri = link.replaceFirst('https://kioku.app/', 'kioku://');
-
-    Share.share(
-      'Join my memory album "$title" on Kioku!\n\n'
-      'Tap to open and join:\n$link\n\n'
-      'Or app link: $appUri',
-      subject: 'Kioku Memory Album: $title',
-    );
-  }
-
   Future<void> _pickThumbnail(
     BuildContext context,
     WidgetRef ref,
@@ -79,281 +37,79 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
         album.thumbnailPath!.isNotEmpty &&
         File(album.thumbnailPath!).existsSync();
 
-    final action = await showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: Theme.of(context).cardColor,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => SafeArea(
-        child: Wrap(
-          children: [
-            ListTile(
-              leading: const Icon(Icons.photo_library_outlined),
-              title: const Text('Choose from Gallery'),
-              onTap: () => Navigator.of(ctx).pop('gallery'),
+    if (hasThumb) {
+      final action = await showModalBottomSheet<String>(
+        context: context,
+        backgroundColor: Colors.transparent,
+        builder: (ctx) {
+          final colors = ctx.kiokuColors;
+          return Container(
+            decoration: BoxDecoration(
+              color: colors.surfaceContainer,
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
             ),
-            ListTile(
-              leading: const Icon(Icons.camera_alt_outlined),
-              title: const Text('Take Photo'),
-              onTap: () => Navigator.of(ctx).pop('camera'),
-            ),
-            if (hasThumb)
-              ListTile(
-                leading: const Icon(Icons.delete_outline, color: Colors.red),
-                title: const Text('Remove Cover Photo', style: TextStyle(color: Colors.red)),
-                onTap: () => Navigator.of(ctx).pop('remove'),
-              ),
-          ],
-        ),
-      ),
-    );
-
-    if (action == null || !context.mounted) return;
-
-    if (action == 'remove') {
-      await ref.read(albumsProvider.notifier).setAlbumThumbnail(album.id, null);
-      await ref.read(albumsProvider.notifier).refresh();
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Cover photo removed for "${album.title}"')),
-        );
-      }
-      return;
-    }
-
-    try {
-      final picker = ImagePicker();
-      final picked = await picker.pickImage(
-        source: action == 'camera' ? ImageSource.camera : ImageSource.gallery,
-        maxWidth: 1200,
-        maxHeight: 1200,
-        imageQuality: 85,
-      );
-      if (picked != null) {
-        await ref
-            .read(albumsProvider.notifier)
-            .setAlbumThumbnail(album.id, picked.path);
-        await ref.read(albumsProvider.notifier).refresh();
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Cover photo updated for "${album.title}"'),
-              duration: const Duration(seconds: 2),
-            ),
-          );
-        }
-      }
-    } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not set cover photo: $e')),
-        );
-      }
-    }
-  }
-
-  Future<void> _showInviteDialog(BuildContext context, AppColors colors, TextTheme typography, String title) async {
-    final friends = ref.read(connectedFriendsProvider);
-
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          backgroundColor: colors.surfaceContainer,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppTheme.radiusCard)),
-          title: Row(
-            children: [
-              Icon(Icons.person_add_alt_1_rounded, size: 22, color: colors.primary),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'Invite to "$title"',
-                  style: typography.headlineSmall?.copyWith(
-                    color: colors.ink,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Connected Friends Section
-                if (friends.isNotEmpty) ...[
-                  Row(
-                    children: [
-                      Icon(Icons.people_alt_outlined, size: 16, color: colors.primary),
-                      const SizedBox(width: 6),
-                      Text(
-                        'Connected Friends (${friends.length})',
-                        style: typography.bodyMedium?.copyWith(
-                          color: colors.ink,
-                          fontWeight: FontWeight.w600,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Tap a friend to send an invite link directly:',
-                    style: typography.bodySmall?.copyWith(color: colors.inkMuted, fontSize: 11),
-                  ),
+            child: SafeArea(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
                   const SizedBox(height: 8),
                   Container(
-                    constraints: const BoxConstraints(maxHeight: 160),
+                    width: 36,
+                    height: 4,
                     decoration: BoxDecoration(
-                      color: colors.surfaceContainerHigh,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: colors.divider, width: 0.5),
-                    ),
-                    child: ListView.separated(
-                      shrinkWrap: true,
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      itemCount: friends.length,
-                      separatorBuilder: (_, _) => Divider(color: colors.divider, height: 1),
-                      itemBuilder: (context, index) {
-                        final code = friends[index];
-                        return ListTile(
-                          dense: true,
-                          visualDensity: VisualDensity.compact,
-                          leading: CircleAvatar(
-                            radius: 13,
-                            backgroundColor: colors.primary.withValues(alpha: 0.15),
-                            child: Icon(Icons.person_rounded, size: 14, color: colors.primary),
-                          ),
-                          title: Text(
-                            code,
-                            style: typography.bodyMedium?.copyWith(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: colors.ink,
-                            ),
-                          ),
-                          trailing: Icon(Icons.send_rounded, size: 15, color: colors.accentDark),
-                          onTap: () async {
-                            Navigator.of(dialogContext).pop();
-                            final link = await _buildInviteUrl(title);
-                            final appUri = link.replaceFirst('https://kioku.app/', 'kioku://');
-                            Share.share(
-                              'Hey $code! Join my memory album "$title" on Kioku!\n\n'
-                              'Tap to open and join:\n$link\n\n'
-                              'Or app link: $appUri',
-                              subject: 'Kioku Memory Album: $title',
-                            );
-                          },
-                        );
-                      },
+                      color: colors.divider,
+                      borderRadius: BorderRadius.circular(2),
                     ),
                   ),
-                  const SizedBox(height: AppTheme.spacingMd),
-                  Divider(color: colors.divider),
-                  const SizedBox(height: AppTheme.spacingSm),
-                ] else ...[
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: colors.surfaceContainerHigh,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(Icons.info_outline, size: 18, color: colors.inkMuted),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            'Add friends using their Friend Code in your Profile, or share an invite link below to connect automatically!',
-                            style: typography.bodySmall?.copyWith(color: colors.inkMuted, fontSize: 11),
-                          ),
-                        ),
-                      ],
-                    ),
+                  const SizedBox(height: 12),
+                  ListTile(
+                    leading: Icon(Icons.photo_library_outlined, color: colors.primary),
+                    title: const Text('Change Cover Photo'),
+                    onTap: () => Navigator.pop(ctx, 'change'),
                   ),
-                  const SizedBox(height: AppTheme.spacingMd),
+                  ListTile(
+                    leading: const Icon(Icons.delete_outline, color: Colors.redAccent),
+                    title: const Text('Remove Cover Photo', style: TextStyle(color: Colors.redAccent)),
+                    onTap: () => Navigator.pop(ctx, 'remove'),
+                  ),
+                  const SizedBox(height: 8),
                 ],
+              ),
+            ),
+          );
+        },
+      );
 
-                // Share Link Section
-                Row(
-                  children: [
-                    Icon(Icons.link_rounded, size: 16, color: colors.primary),
-                    const SizedBox(width: 6),
-                    Text(
-                      'Album Invite Link',
-                      style: typography.bodyMedium?.copyWith(
-                        color: colors.ink,
-                        fontWeight: FontWeight.w600,
-                        fontSize: 13,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Anyone with this link will automatically connect with you and join this album.',
-                  style: typography.bodySmall?.copyWith(color: colors.inkMuted, fontSize: 11),
-                ),
-                const SizedBox(height: AppTheme.spacingMd),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () async {
-                          Navigator.of(dialogContext).pop();
-                          final link = await _buildInviteUrl(title);
-                          await Clipboard.setData(ClipboardData(text: link));
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Invite link copied to clipboard!')),
-                            );
-                          }
-                        },
-                        icon: Icon(Icons.copy_rounded, size: 16, color: colors.ink),
-                        label: Text(
-                          'Copy Link',
-                          style: typography.bodySmall?.copyWith(
-                            color: colors.ink,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        style: OutlinedButton.styleFrom(
-                          side: BorderSide(color: colors.divider),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(AppTheme.radiusPill),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: ClayButton(
-                        label: 'Share Link',
-                        icon: const Icon(Icons.share_outlined, size: 16),
-                        size: ClayButtonSize.small,
-                        onPressed: () {
-                          Navigator.of(dialogContext).pop();
-                          _shareInviteLink(title);
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: Text('Close', style: typography.bodyMedium?.copyWith(color: colors.inkMuted)),
-            ),
-          ],
-        );
-      },
+      if (!context.mounted) return;
+
+      if (action == 'remove') {
+        await ref.read(albumsProvider.notifier).setAlbumThumbnail(album.id, null);
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Cover photo removed')),
+          );
+        }
+        return;
+      } else if (action != 'change') {
+        return;
+      }
+    }
+
+    final picker = ImagePicker();
+    final picked = await picker.pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 800,
+      imageQuality: 85,
     );
+
+    if (picked != null && context.mounted) {
+      await ref.read(albumsProvider.notifier).setAlbumThumbnail(album.id, picked.path);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Cover photo updated for "${album.title}"')),
+        );
+      }
+    }
   }
 
   @override
@@ -361,14 +117,14 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
     final colors = context.kiokuColors;
     final typography = Theme.of(context).textTheme;
 
-    final albums = ref.watch(albumsProvider).value ?? <Album>[];
-    final currentAlbum = albums.where((a) => a.id == widget.albumId).firstOrNull ??
-        widget.album ??
-        Album(id: widget.albumId, name: 'Album');
+    final albumsList = ref.watch(albumsProvider).valueOrNull ?? [];
+    final currentAlbum = albumsList.firstWhere(
+      (a) => a.id == widget.albumId,
+      orElse: () => widget.album ?? Album(id: widget.albumId, name: 'Album'),
+    );
 
     final memoriesAsync = ref.watch(albumMemoriesProvider(widget.albumId));
-    final memories = memoriesAsync.value ?? <KiokuMemory>[];
-
+    final memories = memoriesAsync.valueOrNull ?? [];
     final hasCover = currentAlbum.thumbnailPath != null &&
         currentAlbum.thumbnailPath!.isNotEmpty &&
         File(currentAlbum.thumbnailPath!).existsSync();
@@ -376,26 +132,48 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
     return Scaffold(
       backgroundColor: colors.background,
       body: SafeArea(
+        top: false,
         child: RefreshIndicator(
-          color: colors.primary,
           onRefresh: () async {
             ref.invalidate(albumMemoriesProvider(widget.albumId));
-            await ref.read(memoriesProvider.notifier).refresh();
+            await ref.read(albumMemoriesProvider(widget.albumId).future);
           },
+          color: colors.primary,
           child: CustomScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
             slivers: [
               SliverAppBar(
-                backgroundColor: colors.surfaceContainer,
-                pinned: true,
                 expandedHeight: 220,
-                elevation: 0,
+                pinned: true,
+                stretch: true,
+                backgroundColor: colors.surfaceContainer,
+                leading: IconButton(
+                  icon: Container(
+                    padding: const EdgeInsets.all(6),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.4),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(Icons.arrow_back, color: Colors.white, size: 20),
+                  ),
+                  onPressed: () => context.pop(),
+                ),
                 flexibleSpace: FlexibleSpaceBar(
-                  titlePadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+                  titlePadding: const EdgeInsets.only(left: 56, bottom: 16, right: 16),
                   title: Text(
                     currentAlbum.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: typography.titleLarge?.copyWith(
                       color: Colors.white,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.bold,
+                      shadows: [
+                        Shadow(
+                          color: Colors.black.withValues(alpha: 0.6),
+                          blurRadius: 6,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
                     ),
                   ),
                   background: Stack(
@@ -408,13 +186,11 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
                         )
                       else
                         Container(
-                          color: colors.primary.withValues(alpha: 0.25),
-                          child: Center(
-                            child: Icon(
-                              Icons.photo_library_outlined,
-                              size: 64,
-                              color: colors.primary.withValues(alpha: 0.4),
-                            ),
+                          color: colors.primary.withValues(alpha: 0.2),
+                          child: Icon(
+                            Icons.collections_bookmark_outlined,
+                            size: 64,
+                            color: colors.primary.withValues(alpha: 0.5),
                           ),
                         ),
                       DecoratedBox(
@@ -423,11 +199,11 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
                             begin: Alignment.topCenter,
                             end: Alignment.bottomCenter,
                             colors: [
-                              Colors.black.withValues(alpha: 0.40),
+                              Colors.black.withValues(alpha: 0.4),
                               Colors.transparent,
-                              Colors.black.withValues(alpha: 0.85),
+                              Colors.black.withValues(alpha: 0.7),
                             ],
-                            stops: const [0.0, 0.4, 1.0],
+                            stops: const [0.0, 0.5, 1.0],
                           ),
                         ),
                       ),
@@ -436,28 +212,23 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
                 ),
                 actions: [
                   IconButton(
-                    tooltip: 'Change Cover Photo',
+                    tooltip: 'Add Entry',
+                    icon: const Icon(Icons.add_photo_alternate_outlined, color: Colors.white),
+                    onPressed: () => context.push('/upload'),
+                  ),
+                  IconButton(
+                    tooltip: hasCover ? 'Change Cover Photo' : 'Set Cover Photo',
                     icon: Icon(
-                      hasCover ? Icons.edit_outlined : Icons.add_photo_alternate_outlined,
+                      hasCover ? Icons.edit_outlined : Icons.image_outlined,
                       color: Colors.white,
                     ),
                     onPressed: () => _pickThumbnail(context, ref, currentAlbum),
-                  ),
-                  IconButton(
-                    tooltip: 'Share Invite Link',
-                    icon: const Icon(Icons.share_outlined, color: Colors.white),
-                    onPressed: () => _shareInviteLink(currentAlbum.title),
-                  ),
-                  IconButton(
-                    tooltip: 'Invite Friends',
-                    icon: const Icon(Icons.person_add_alt_1_outlined, color: Colors.white),
-                    onPressed: () => _showInviteDialog(context, colors, typography, currentAlbum.title),
                   ),
                   const SizedBox(width: 4),
                 ],
               ),
 
-              // Members & Security Bar
+              // Status Bar
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(
@@ -469,30 +240,12 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      FutureBuilder<List<AlbumMember>>(
-                        future: _membersFuture,
-                        builder: (context, snapshot) {
-                          final members = snapshot.data ?? [];
-                          final avatarItems = members
-                              .map((m) => AvatarItem(name: m.displayName, email: m.email))
-                              .toList();
-                          return Row(
-                            children: [
-                              AvatarStack(avatars: avatarItems, size: 28),
-                              const SizedBox(width: 8),
-                              Text(
-                                '${members.length} ${members.length == 1 ? "member" : "members"}',
-                                style: typography.bodySmall?.copyWith(
-                                  color: colors.inkMuted,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
-                          );
-                        },
-                      ),
-                      const EncryptedBadge(
-                        variant: EncryptedBadgeVariant.standard,
+                      Text(
+                        '${memories.length} ${memories.length == 1 ? "entry" : "entries"}',
+                        style: typography.bodySmall?.copyWith(
+                          color: colors.inkMuted,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ],
                   ),
@@ -509,9 +262,9 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
                   hasScrollBody: false,
                   child: KiokuEmptyState(
                     icon: Icons.photo_outlined,
-                    title: 'No memories in this album',
-                    subtitle: 'Be the first to capture or upload a memory to "${currentAlbum.title}".',
-                    buttonText: 'Add First Memory',
+                    title: 'No entries in this album',
+                    subtitle: 'Add photos or stories to "${currentAlbum.title}".',
+                    buttonText: 'Add Entry',
                     onButtonPressed: () => context.push('/upload'),
                   ),
                 )
@@ -567,4 +320,3 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
     );
   }
 }
-

@@ -5,9 +5,7 @@ import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:flutter_mobile/core/crypto/crypto_core.dart';
 import 'package:flutter_mobile/core/crypto/encrypted_envelope.dart';
 import 'package:flutter_mobile/core/crypto/key_store.dart';
-import 'package:flutter_mobile/core/drive/app_drive.dart';
 import 'package:flutter_mobile/core/models/memory.dart';
-import 'package:flutter_mobile/core/services/user_profile_service.dart';
 import 'package:flutter_mobile/core/storage/local_storage_provider.dart';
 import 'package:flutter_mobile/core/storage/local_storage_service.dart';
 import 'package:flutter_mobile/core/storage/storage_provider.dart';
@@ -51,50 +49,21 @@ class EncryptedMemoryRepository implements IMemoryRepository, IUploadRepository 
 
   @override
   Future<List<Album>> getAlbums() async {
-    if (provider.type == StorageProviderType.drive && AppDrive.instance.isBound) {
-      try {
-        final driveAlbums = await AppDrive.instance.listAlbums();
-        final localAlbums = await LocalStorageService.instance.getAlbums();
-        final seenIds = <String>{};
-        final combined = <Album>[];
-        for (final album in [...driveAlbums, ...localAlbums]) {
-          if (seenIds.add(album.id)) {
-            combined.add(album);
-          }
-        }
-        if (combined.isNotEmpty) return combined;
-      } catch (_) {
-        // Fall back to local
-      }
-    }
     return LocalStorageService.instance.getAlbums();
   }
 
   @override
   Future<Album> createAlbum(String name) async {
-    if (provider.type == StorageProviderType.drive && AppDrive.instance.isBound) {
-      return AppDrive.instance.createAlbum(name);
-    }
     return LocalStorageService.instance.createAlbum(name);
   }
 
   @override
   Future<void> shareAlbum(String albumId, String email, {String role = 'writer'}) async {
-    if (provider.type == StorageProviderType.drive && AppDrive.instance.isBound) {
-      return AppDrive.instance.shareAlbum(albumId, email, role: role);
-    }
-    throw UnsupportedError(
-      'Sharing is supported when signed in to Google Drive or in peer mesh mode.',
-    );
+    throw UnsupportedError('Sharing is not supported in private diary.');
   }
 
   @override
   Future<List<AlbumMember>> getAlbumMembers(String albumId) async {
-    if (provider.type == StorageProviderType.drive &&
-        AppDrive.instance.isBound &&
-        !albumId.startsWith('local_')) {
-      return AppDrive.instance.albumMembers(albumId);
-    }
     return LocalStorageService.instance.getAlbumMembers(albumId);
   }
 
@@ -314,14 +283,13 @@ class EncryptedMemoryRepository implements IMemoryRepository, IUploadRepository 
     }
 
     // 5. Encrypt metadata JSON
-    final customUsername = UserProfileService.instance.username;
     final nowIso = DateTime.now().toIso8601String();
     final metadataMap = {
       'file_name': file.uri.pathSegments.last,
       'mime_type': mimeType,
       if (caption != null && caption.trim().isNotEmpty) 'caption': caption.trim(),
       'taken_at': takenAt ?? nowIso,
-      'uploader_name': customUsername,
+      'uploader_name': 'Me',
       'added_at': nowIso,
       'size_bytes': mediaBytes.length,
     };

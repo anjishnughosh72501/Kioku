@@ -195,28 +195,6 @@ class MemoryCard extends ConsumerWidget {
                     ),
                   ],
                 ),
-                const SizedBox(height: 7),
-                Row(
-                  children: [
-                    Icon(Icons.person_outline_rounded, size: 14, color: colors.inkMuted),
-                    const SizedBox(width: 4),
-                    Text(
-                      'Posted by ',
-                      style: typography.bodySmall?.copyWith(
-                        color: colors.inkMuted,
-                        fontSize: 11,
-                      ),
-                    ),
-                    Text(
-                      item.uploaderLabel,
-                      style: typography.bodySmall?.copyWith(
-                        color: colors.ink,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
                 if (item.caption != null && item.caption!.isNotEmpty) ...[
                   const SizedBox(height: 8),
                   Text(

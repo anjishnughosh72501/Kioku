@@ -2,112 +2,30 @@
 library;
 
 import 'dart:io';
-import 'dart:typed_data';
 import 'package:flutter/painting.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:flutter_mobile/core/drive/app_drive.dart';
 import 'package:flutter_mobile/core/models/memory.dart';
-import 'package:flutter_mobile/features/auth/domain/i_auth_repository.dart';
-import 'package:flutter_mobile/features/auth/data/auth_repository.dart';
 import 'package:flutter_mobile/features/feed/domain/i_memory_repository.dart';
 import 'package:flutter_mobile/features/feed/domain/use_cases/get_memories_use_case.dart';
-import 'package:flutter_mobile/core/services/user_profile_service.dart';
 import 'package:flutter_mobile/features/upload/domain/i_upload_repository.dart';
 
 import 'package:flutter_mobile/core/crypto/key_store.dart';
 import 'package:flutter_mobile/core/storage/storage_provider.dart';
 import 'package:flutter_mobile/core/storage/local_storage_provider.dart';
-import 'package:flutter_mobile/core/storage/drive_storage_provider.dart';
-import 'package:flutter_mobile/core/storage/s3_storage_provider.dart';
-import 'package:flutter_mobile/core/storage/webdav_storage_provider.dart';
-import 'package:flutter_mobile/core/storage/mesh_storage_provider.dart';
-import 'package:flutter_mobile/core/storage/storage_settings_service.dart';
 import 'package:flutter_mobile/core/storage/local_storage_service.dart';
 import 'package:flutter_mobile/core/utils/lru_cache.dart';
 import 'package:flutter_mobile/features/feed/data/encrypted_memory_repository.dart';
-
-/// Core Clean Architecture Repository Providers
-final authRepositoryProvider =
-    Provider<IAuthRepository>((ref) => AuthRepository());
+import 'package:flutter_mobile/features/auth/presentation/widgets/username_dialog.dart';
 
 final keyStoreProvider = Provider<KeyStore>((ref) => KeyStore.instance);
 
 final localStorageProvider =
     Provider<LocalStorageProvider>((ref) => const LocalStorageProvider());
 
-final driveStorageProvider =
-    Provider<DriveStorageProvider>((ref) => const DriveStorageProvider());
-
-final storageSettingsServiceProvider =
-    Provider<StorageSettingsService>((ref) => const StorageSettingsService());
-
-final s3ConfigProvider = StateProvider<S3StorageConfig?>((ref) => null);
-final webDavConfigProvider = StateProvider<WebDavConfig?>((ref) => null);
-
-final meshStorageProvider =
-    Provider<MeshStorageProvider>((ref) => MeshStorageProvider());
-
-final activeStorageTypeProvider =
-    StateProvider<StorageProviderType>((ref) => StorageProviderType.local);
-
-class StorageMisconfiguredProvider implements StorageProvider {
-  final String providerName;
-  const StorageMisconfiguredProvider(this.providerName);
-
-  @override
-  StorageProviderType get type => StorageProviderType.local;
-
-  @override
-  StorageCapabilities get capabilities => StorageCapabilities(
-        displayName: '$providerName (Not Configured)',
-      );
-
-  @override
-  Future<String> putBlob(Uint8List ciphertext, {required String containerId, required String objectId}) {
-    throw StateError('$providerName storage is not configured. Please open Settings -> Storage Backend to configure your credentials.');
-  }
-
-  @override
-  Future<Uint8List> getBlob(String objectId, {required String containerId}) {
-    throw StateError('$providerName storage is not configured. Please open Settings -> Storage Backend to configure your credentials.');
-  }
-
-  @override
-  Future<void> deleteBlob(String objectId, {required String containerId}) {
-    throw StateError('$providerName storage is not configured.');
-  }
-
-  @override
-  Future<List<String>> listBlobs(String containerId) async => [];
-}
-
 final storageProviderProvider = Provider<StorageProvider>((ref) {
-  final activeType = ref.watch(activeStorageTypeProvider);
-  switch (activeType) {
-    case StorageProviderType.drive:
-      return ref.watch(driveStorageProvider);
-    case StorageProviderType.s3:
-      final cfg = ref.watch(s3ConfigProvider);
-      if (cfg != null) {
-        return S3StorageProvider(config: cfg);
-      }
-      return const StorageMisconfiguredProvider('S3 Cloud');
-    case StorageProviderType.webdav:
-      final cfg = ref.watch(webDavConfigProvider);
-      if (cfg != null) {
-        return WebDavStorageProvider(config: cfg);
-      }
-      return const StorageMisconfiguredProvider('WebDAV');
-    case StorageProviderType.mesh:
-      return ref.watch(meshStorageProvider);
-    case StorageProviderType.local:
-      if (AppDrive.instance.isBound) {
-        return ref.watch(driveStorageProvider);
-      }
-      return ref.watch(localStorageProvider);
-  }
+  return ref.watch(localStorageProvider);
 });
 
 final memoryMediaCacheProvider = Provider<ByteBudgetLruCache>((ref) {
@@ -140,202 +58,39 @@ final memoryRepositoryProvider =
 final uploadRepositoryProvider =
     Provider<IUploadRepository>((ref) => ref.watch(encryptedMemoryRepositoryProvider));
 
-class UserProfileNotifier extends StateNotifier<({String username, String friendCode})> {
-  UserProfileNotifier()
-      : super((
-          username: UserProfileService.instance.username,
-          friendCode: UserProfileService.instance.friendCode,
-        )) {
-    _listener = (profile) {
-      if (mounted) {
-        state = (username: profile.username, friendCode: profile.friendCode);
-      }
-    };
-    UserProfileService.instance.addListener(_listener);
-  }
-
-  late final void Function(UserProfile) _listener;
-
-  @override
-  void dispose() {
-    UserProfileService.instance.removeListener(_listener);
-    super.dispose();
-  }
-}
-
-final userProfileProvider =
-    StateNotifierProvider<UserProfileNotifier, ({String username, String friendCode})>((ref) {
-  return UserProfileNotifier();
-});
-
-class ConnectedFriendsNotifier extends StateNotifier<List<String>> {
-  ConnectedFriendsNotifier() : super([]) {
+/// Local username provider for greeting
+class UsernameNotifier extends StateNotifier<String> {
+  UsernameNotifier() : super('Storyteller') {
     _load();
-    _listener = () => _load();
-    UserProfileService.instance.addFriendListener(_listener);
   }
-
-  late final void Function() _listener;
 
   Future<void> _load() async {
-    final friends = await UserProfileService.instance.getConnectedFriends();
-    if (mounted) {
-      state = friends;
+    final prefs = await SharedPreferences.getInstance();
+    final name = prefs.getString(UsernameDialog.prefKey);
+    if (mounted && name != null && name.trim().isNotEmpty) {
+      state = name.trim();
     }
   }
 
-  Future<bool> addFriend(String friendCode) async {
-    final success = await UserProfileService.instance.addFriend(friendCode);
-    if (success) {
-      await _load();
+  Future<void> setUsername(String name) async {
+    final trimmed = name.trim();
+    state = trimmed.isEmpty ? 'Storyteller' : trimmed;
+    final prefs = await SharedPreferences.getInstance();
+    if (trimmed.isEmpty) {
+      await prefs.remove(UsernameDialog.prefKey);
+    } else {
+      await prefs.setString(UsernameDialog.prefKey, trimmed);
     }
-    return success;
-  }
-
-  Future<FriendRequestResult> sendFriendRequest(String friendCode, {String? displayName}) async {
-    return await UserProfileService.instance.sendFriendRequest(friendCode, myName: displayName);
-  }
-
-  Future<bool> removeFriend(String friendCode, {String? albumId}) async {
-    final success = await UserProfileService.instance.removeFriend(friendCode);
-    if (success) {
-      await _load();
-      if (albumId != null) {
-        await KeyStore.instance.rotateCollectionKey(albumId);
-      }
-    }
-    return success;
-  }
-
-  @override
-  void dispose() {
-    UserProfileService.instance.removeFriendListener(_listener);
-    super.dispose();
   }
 }
 
-final connectedFriendsProvider =
-    StateNotifierProvider<ConnectedFriendsNotifier, List<String>>((ref) {
-  return ConnectedFriendsNotifier();
-});
-
-class IncomingFriendRequestsNotifier
-    extends StateNotifier<AsyncValue<List<FriendRequest>>> {
-  IncomingFriendRequestsNotifier() : super(const AsyncValue.loading()) {
-    _load();
-    _listener = () => _load();
-    UserProfileService.instance.addFriendListener(_listener);
-  }
-
-  late final void Function() _listener;
-
-  Future<void> _load() async {
-    try {
-      final cached =
-          await UserProfileService.instance.getCachedIncomingRequests();
-      if (mounted && cached.isNotEmpty && state.value == null) {
-        state = AsyncValue.data(cached);
-      }
-      final fresh = await UserProfileService.instance.pollIncomingRequests();
-      if (mounted) {
-        state = AsyncValue.data(fresh);
-      }
-    } catch (e, st) {
-      if (mounted) {
-        state = AsyncValue.error(e, st);
-      }
-    }
-  }
-
-  Future<void> refresh() => _load();
-
-  Future<bool> accept(FriendRequest req) async {
-    final ok = await UserProfileService.instance.acceptRequest(req);
-    await _load();
-    return ok;
-  }
-
-  Future<bool> decline(FriendRequest req) async {
-    final ok = await UserProfileService.instance.declineRequest(req);
-    await _load();
-    return ok;
-  }
-
-  @override
-  void dispose() {
-    UserProfileService.instance.removeFriendListener(_listener);
-    super.dispose();
-  }
-}
-
-final incomingFriendRequestsProvider = StateNotifierProvider<
-    IncomingFriendRequestsNotifier, AsyncValue<List<FriendRequest>>>((ref) {
-  return IncomingFriendRequestsNotifier();
-});
-
-class IncomingAlbumInvitesNotifier
-    extends StateNotifier<AsyncValue<List<AlbumInvite>>> {
-  IncomingAlbumInvitesNotifier() : super(const AsyncValue.loading()) {
-    _load();
-    _listener = () => _load();
-    UserProfileService.instance.addFriendListener(_listener);
-  }
-
-  late final void Function() _listener;
-
-  Future<void> _load() async {
-    try {
-      final cached =
-          await UserProfileService.instance.getCachedIncomingAlbumInvites();
-      if (mounted && cached.isNotEmpty && state.value == null) {
-        state = AsyncValue.data(cached);
-      }
-      final fresh =
-          await UserProfileService.instance.pollIncomingAlbumInvites();
-      if (mounted) {
-        state = AsyncValue.data(fresh);
-      }
-    } catch (e, st) {
-      if (mounted) {
-        state = AsyncValue.error(e, st);
-      }
-    }
-  }
-
-  Future<void> refresh() => _load();
-
-  Future<bool> accept(AlbumInvite invite) async {
-    final ok = await UserProfileService.instance.acceptAlbumInvite(invite);
-    await _load();
-    return ok;
-  }
-
-  Future<bool> decline(AlbumInvite invite) async {
-    final ok = await UserProfileService.instance.declineAlbumInvite(invite);
-    await _load();
-    return ok;
-  }
-
-  @override
-  void dispose() {
-    UserProfileService.instance.removeFriendListener(_listener);
-    super.dispose();
-  }
-}
-
-final incomingAlbumInvitesProvider = StateNotifierProvider<
-    IncomingAlbumInvitesNotifier, AsyncValue<List<AlbumInvite>>>((ref) {
-  return IncomingAlbumInvitesNotifier();
+final usernameProvider = StateNotifierProvider<UsernameNotifier, String>((ref) {
+  return UsernameNotifier();
 });
 
 final getMemoriesUseCaseProvider = Provider<GetMemoriesUseCase>(
   (ref) => GetMemoriesUseCase(ref.watch(memoryRepositoryProvider)),
 );
-
-/// Current bearer token, used for authorized video streaming (alt=media).
-final driveAuthTokenProvider = FutureProvider<String>((ref) async {
-  return AppDrive.instance.accessToken();
-});
 
 /// Id of the album currently shown in the feed / upload target.
 class ActiveAlbum extends StateNotifier<String?> {
@@ -375,81 +130,37 @@ class AlbumException implements Exception {
   String toString() => message;
 }
 
-/// All albums visible to the signed-in user (folders they own or that were
-/// shared with them).
+/// All local albums in the user's private diary.
 class Albums extends AsyncNotifier<List<Album>> {
-  Future<void> _reconcileServerAlbums() async {
-    try {
-      final remoteList = await UserProfileService.instance.fetchServerAlbums();
-      for (final remote in remoteList) {
-        final id = remote['id']?.toString();
-        final name = (remote['title'] ?? remote['name'])?.toString();
-        final storage = remote['storageType']?.toString() ?? 'local';
-        final owner = remote['ownerUserId']?.toString();
-        final role = remote['role']?.toString() ?? 'member';
-
-        if (id != null && id.isNotEmpty) {
-          await LocalStorageService.instance.ensureAlbum(
-            id: id,
-            name: name ?? 'Shared Album',
-            storageType: storage,
-          );
-          if (owner != null && owner.isNotEmpty) {
-            await LocalStorageService.instance.addAlbumMember(
-              id,
-              owner,
-              role: role == 'owner' ? 'owner' : 'owner',
-            );
-          }
-        }
-      }
-    } catch (_) {}
-  }
-
   @override
   Future<List<Album>> build() async {
-    await _reconcileServerAlbums();
     final albums = await ref.watch(memoryRepositoryProvider).getAlbums();
     final prefs = await SharedPreferences.getInstance();
     return albums.map((a) {
       final thumb = prefs.getString('album_thumb_${a.id}') ?? a.thumbnailPath;
-      final storage = prefs.getString('album_storage_${a.id}') ?? 'local';
-      return a.copyWith(thumbnailPath: thumb, storageType: storage);
+      return a.copyWith(thumbnailPath: thumb, storageType: 'local');
     }).toList();
   }
 
   Future<void> refresh() async {
     state = const AsyncLoading();
     state = await AsyncValue.guard(() async {
-      await _reconcileServerAlbums();
       final albums = await ref.read(memoryRepositoryProvider).getAlbums();
       final prefs = await SharedPreferences.getInstance();
       return albums.map((a) {
         final thumb = prefs.getString('album_thumb_${a.id}') ?? a.thumbnailPath;
-        final storage = prefs.getString('album_storage_${a.id}') ?? 'local';
-        return a.copyWith(thumbnailPath: thumb, storageType: storage);
+        return a.copyWith(thumbnailPath: thumb, storageType: 'local');
       }).toList();
     });
   }
 
-  Future<Album> addAlbum(String name, {String? storageType}) async {
+  Future<Album> addAlbum(String name) async {
     try {
       final album = await ref.read(memoryRepositoryProvider).createAlbum(name);
-      final resolvedStorage = storageType ?? ref.read(activeStorageTypeProvider).name;
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('album_storage_${album.id}', resolvedStorage);
-      final enriched = album.copyWith(storageType: resolvedStorage);
+      final enriched = album.copyWith(storageType: 'local');
       final currentList = state.valueOrNull ?? [];
       state = AsyncData([...currentList, enriched]);
       await ref.read(activeAlbumProvider.notifier).set(album.id);
-
-      // Best-effort register on canonical D1 backend
-      UserProfileService.instance.registerAlbumOnServer(
-        albumId: album.id,
-        title: name,
-        storageType: resolvedStorage,
-      ).ignore();
-
       await refresh();
       return enriched;
     } on Exception catch (e) {
@@ -468,7 +179,6 @@ class Albums extends AsyncNotifier<List<Album>> {
         await thumbsDir.create(recursive: true);
       }
 
-      // Clean up any old thumbnail files and evict them from imageCache
       if (await thumbsDir.exists()) {
         final oldMatches = thumbsDir
             .listSync()
@@ -492,9 +202,7 @@ class Albums extends AsyncNotifier<List<Album>> {
           persistentPath = destFile.path;
         }
       }
-    } catch (_) {
-      // In unit tests or environments without storage access, fallback to thumbnailPath
-    }
+    } catch (_) {}
 
     if (persistentPath != null) {
       await prefs.setString('album_thumb_$albumId', persistentPath);
@@ -502,13 +210,11 @@ class Albums extends AsyncNotifier<List<Album>> {
       await prefs.remove('album_thumb_$albumId');
     }
 
-    // Clear live images & decoded cache to prevent showing stale bitmaps
     try {
       PaintingBinding.instance.imageCache.clear();
       PaintingBinding.instance.imageCache.clearLiveImages();
     } catch (_) {}
 
-    // Persist to local storage metadata
     try {
       await LocalStorageService.instance.updateAlbumThumbnail(albumId, persistentPath);
     } catch (_) {}
@@ -519,36 +225,6 @@ class Albums extends AsyncNotifier<List<Album>> {
             .map((a) => a.id == albumId ? a.copyWith(thumbnailPath: persistentPath) : a)
             .toList(),
       );
-    }
-  }
-
-  Future<Album> joinAlbum({
-    required String id,
-    required String name,
-    String? storageType,
-  }) async {
-    final album = await LocalStorageService.instance.ensureAlbum(
-      id: id,
-      name: name,
-      storageType: storageType ?? 'local',
-    );
-    await refresh();
-    return album;
-  }
-
-  /// Real member removal: removes friend and rotates the collection key so the removed member
-  /// cannot decrypt future uploads to this album.
-  Future<void> removeMember(String albumId, String friendCode) async {
-    await UserProfileService.instance.removeFriend(friendCode);
-    await KeyStore.instance.rotateCollectionKey(albumId);
-    await refresh();
-  }
-
-  Future<void> share(String albumId, String email) async {
-    try {
-      await ref.read(memoryRepositoryProvider).shareAlbum(albumId, email);
-    } on Exception catch (e) {
-      throw AlbumException('Could not share album: $e');
     }
   }
 }
@@ -582,7 +258,6 @@ class Memories extends AsyncNotifier<List<KiokuMemory>> {
       return const [];
     }
 
-    // Feed shows all updates across all albums irrespective of which album is selected.
     final repo = ref.read(memoryRepositoryProvider);
     final results = await Future.wait(
       albums.map((album) async {
@@ -714,8 +389,7 @@ class FlashbackSetData {
   final List<KiokuMemory> items;
 }
 
-/// Today's flashbacks: yearly (same day-month in a past year), monthly
-/// (previous calendar month), weekly (past 7 days).
+/// Today's flashbacks: yearly, monthly, weekly.
 final flashbacksProvider = FutureProvider<List<FlashbackSetData>>((ref) async {
   final albums = await ref.watch(albumsProvider.future);
   final repo = ref.read(memoryRepositoryProvider);
@@ -747,8 +421,6 @@ List<FlashbackSetData> _computeFlashbacks(List<KiokuMemory> all) {
       .toList()
     ..sort((a, b) => (b.takenAt ?? DateTime(0)).compareTo(a.takenAt ?? DateTime(0)));
 
-  // Fall back to any past year with the same month-day if not exactly one year
-  // ago, so the section rarely sits empty.
   final finalYearly = yearlyCandidates.isNotEmpty
       ? yearlyCandidates
       : all
@@ -784,7 +456,7 @@ List<FlashbackSetData> _computeFlashbacks(List<KiokuMemory> all) {
     FlashbackSetData(
       period: 'yearly',
       periodTitle: '1 Year Ago Today',
-      subtitle: "From last year's album",
+      subtitle: "From last year's diary",
       items: finalYearly,
     ),
     FlashbackSetData(

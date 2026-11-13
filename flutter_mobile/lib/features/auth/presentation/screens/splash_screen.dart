@@ -10,7 +10,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:flutter_mobile/core/crypto/key_store.dart';
 import 'package:flutter_mobile/core/theme/index.dart';
-import 'package:flutter_mobile/features/auth/presentation/controllers/auth_controller.dart';
 
 class SplashScreen extends ConsumerStatefulWidget {
   const SplashScreen({super.key});
@@ -28,7 +27,6 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
 
   Future<void> _checkNextDestination() async {
     final prefs = await SharedPreferences.getInstance();
-    final hasStartedBefore = prefs.getBool('first_startup_completed') ?? false;
 
     // Show splash animation for at least 1.0s for a polished launch experience
     await Future.delayed(const Duration(milliseconds: 1000));
@@ -41,26 +39,13 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
       return;
     }
 
-    if (hasStartedBefore) {
-      // Later startup: ALWAYS go directly to main feed!
-      // NEVER prompt for Google sign-in or username.
-      if (mounted) context.go('/');
-      return;
-    }
-
-    // First startup flow:
     final onboardingDone = prefs.getBool('kioku_onboarding_done') ?? false;
     if (!onboardingDone) {
       if (mounted) context.go('/onboarding');
       return;
     }
 
-    final authState = ref.read(authControllerProvider);
-    if (authState.isAuthenticated) {
-      if (mounted) context.go('/');
-    } else {
-      if (mounted) context.go('/join');
-    }
+    if (mounted) context.go('/');
   }
 
   @override
@@ -107,7 +92,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
             ).animate().fadeIn(delay: 200.ms, duration: 400.ms).slideY(begin: 0.1, end: 0),
             const SizedBox(height: AppTheme.spacingSm),
             Text(
-              'Private memories shared with close friends',
+              'Your private diary of photos and stories',
               style: typography.bodyMedium?.copyWith(
                 color: colors.inkMuted,
                 fontStyle: FontStyle.italic,

@@ -7,7 +7,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/crypto/key_store.dart';
 import 'core/models/memory.dart';
-import 'features/auth/presentation/screens/join_screen.dart';
 import 'features/auth/presentation/screens/recovery_key_screen.dart';
 import 'features/auth/presentation/screens/splash_screen.dart';
 import 'features/auth/presentation/screens/onboarding_screen.dart';
@@ -18,23 +17,15 @@ import 'features/upload/presentation/screens/upload_screen.dart';
 import 'features/profile/presentation/screens/profile_screen.dart';
 import 'features/media_viewer/presentation/screens/photo_viewer_screen.dart';
 import 'features/media_viewer/presentation/screens/video_player_screen.dart';
-import 'features/auth/presentation/controllers/auth_controller.dart';
 import 'features/auth/presentation/screens/migration_screen.dart';
-import 'features/profile/presentation/screens/storage_setup_screen.dart';
 import 'features/albums/presentation/screens/albums_screen.dart';
 import 'features/albums/presentation/screens/album_detail_screen.dart';
-import 'features/friends/presentation/screens/friends_screen.dart';
-import 'features/friends/presentation/widgets/invite_accept_dialog.dart';
 
-import 'package:shared_preferences/shared_preferences.dart';
-
-/// Global root navigator key for deep links, dialogs, and notifications
+/// Global root navigator key for dialogs and notifications
 final rootNavigatorKey = GlobalKey<NavigatorState>();
 
-/// GoRouter provider with auth state listener
+/// GoRouter provider with local state listeners
 final appRouterProvider = Provider<GoRouter>((ref) {
-  final authState = ref.watch(authControllerProvider);
-
   return GoRouter(
     navigatorKey: rootNavigatorKey,
     initialLocation: '/splash',
@@ -43,9 +34,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       final isSplash = state.matchedLocation == '/splash';
       final isRecovery = state.matchedLocation == '/recovery';
       final isOnboarding = state.matchedLocation == '/onboarding';
-      final isAuth = authState.isAuthenticated;
-      final isJoinScreen = state.matchedLocation == '/join';
-      final isInvite = state.matchedLocation.startsWith('/invite');
 
       if (KeyStore.instance.needsRecovery) {
         if (!isRecovery) return '/recovery';
@@ -57,34 +45,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
 
       if (isSplash || isOnboarding) {
         return null;
-      }
-
-      if (authState.isLoading) return null;
-
-      if (!isAuth && !isJoinScreen) {
-        if (isInvite) {
-          final uri = state.uri;
-          String? code;
-          if (uri.pathSegments.length > 1 &&
-              (uri.pathSegments.first == 'i' || uri.pathSegments.first == 'invite')) {
-            code = uri.pathSegments[1].trim().toUpperCase();
-          } else if (uri.host == 'i' || uri.host == 'invite') {
-            if (uri.pathSegments.isNotEmpty) {
-              code = uri.pathSegments.first.trim().toUpperCase();
-            }
-          }
-          SharedPreferences.getInstance().then((prefs) {
-            prefs.setString('pending_deep_link', uri.toString());
-            if (code != null && code.isNotEmpty) {
-              prefs.setString('pending_invite_code', code);
-            }
-          });
-        }
-        return '/join';
-      }
-
-      if (isAuth && isJoinScreen) {
-        return '/';
       }
 
       return null;
@@ -109,24 +69,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         name: 'onboarding',
         pageBuilder: (context, state) => const NoTransitionPage(
           child: OnboardingScreen(),
-        ),
-      ),
-      GoRoute(
-        path: '/join',
-        name: 'join',
-        pageBuilder: (context, state) => CustomTransitionPage(
-          key: state.pageKey,
-          child: const JoinScreen(),
-          transitionDuration: const Duration(milliseconds: 300),
-          transitionsBuilder: (context, animation, secondaryAnimation, child) {
-            return FadeTransition(
-              opacity: CurvedAnimation(
-                parent: animation,
-                curve: Curves.easeOutCubic,
-              ),
-              child: child,
-            );
-          },
         ),
       ),
       StatefulShellRoute.indexedStack(
@@ -159,15 +101,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           StatefulShellBranch(
             routes: [
               GoRoute(
-                path: '/friends',
-                name: 'friends',
-                pageBuilder: (context, state) {
-                  final tab = state.uri.queryParameters['tab'];
-                  final initialTab = tab != null ? int.tryParse(tab) ?? 0 : 0;
-                  return NoTransitionPage(
-                    child: FriendsScreen(initialTabIndex: initialTab),
-                  );
-                },
+                path: '/flashbacks',
+                name: 'flashbacks',
+                pageBuilder: (context, state) => const NoTransitionPage(
+                  child: FlashbacksScreen(),
+                ),
               ),
             ],
           ),
@@ -183,14 +121,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             ],
           ),
         ],
-      ),
-      GoRoute(
-        path: '/flashbacks',
-        name: 'flashbacks',
-        pageBuilder: (context, state) => buildPushTransitionPage(
-          key: state.pageKey,
-          child: const FlashbacksScreen(),
-        ),
       ),
       GoRoute(
         path: '/albums/:id',
@@ -217,47 +147,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         redirect: (context, state) {
           final id = state.pathParameters['id']!;
           return '/albums/$id';
-        },
-      ),
-      GoRoute(
-        path: '/invite',
-        name: 'invite',
-        redirect: (context, state) {
-          final uri = state.uri;
-          final code = uri.queryParameters['code'];
-          if (code != null && code.trim().isNotEmpty) {
-            return '/i/${code.trim()}';
-          }
-          // Redirect legacy query parameters to /friends without direct state mutation
-          return '/friends';
-        },
-      ),
-      GoRoute(
-        path: '/i/:code',
-        name: 'short-invite',
-        redirect: (context, state) {
-          final code = state.pathParameters['code'];
-          if (code != null && code.isNotEmpty) {
-            if (!authState.isAuthenticated) {
-              SharedPreferences.getInstance().then((prefs) {
-                prefs.setString('pending_invite_code', code);
-              });
-              return '/join';
-            }
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              final navContext = rootNavigatorKey.currentContext ?? context;
-              InviteAcceptDialog.show(navContext, code);
-            });
-          }
-          return '/';
-        },
-      ),
-      GoRoute(
-        path: '/invite/:code',
-        name: 'invite-alias',
-        redirect: (context, state) {
-          final code = state.pathParameters['code']!;
-          return '/i/$code';
         },
       ),
       GoRoute(
@@ -319,14 +208,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         },
       ),
       GoRoute(
-        path: '/storage-setup',
-        name: 'storage-setup',
-        pageBuilder: (context, state) => buildPushTransitionPage(
-          key: state.pageKey,
-          child: const StorageSetupScreen(),
-        ),
-      ),
-      GoRoute(
         path: '/migration',
         name: 'migration',
         pageBuilder: (context, state) => buildPushTransitionPage(
@@ -340,7 +221,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
   );
 });
 
-/// iOS-style push transition: subtle horizontal slide (Offset(0.06, 0) -> 0) + fade
+/// Push transition helper
 Page<dynamic> buildPushTransitionPage({
   required LocalKey key,
   required Widget child,

@@ -7,7 +7,6 @@ import 'package:go_router/go_router.dart';
 
 import 'package:flutter_mobile/shared/design_system/floating_bottom_dock.dart';
 
-
 class KiokuShell extends StatelessWidget {
   const KiokuShell({
     super.key,
@@ -33,9 +32,9 @@ class KiokuShell extends StatelessWidget {
       label: 'Capture',
     ),
     FloatingBottomDockItem(
-      icon: Icons.people_outline_rounded,
-      activeIcon: Icons.people_rounded,
-      label: 'Friends',
+      icon: Icons.auto_awesome_outlined,
+      activeIcon: Icons.auto_awesome_rounded,
+      label: 'Flashbacks',
     ),
     FloatingBottomDockItem(
       icon: Icons.person_outline_rounded,
@@ -51,7 +50,7 @@ class KiokuShell extends StatelessWidget {
       case 1:
         return 1; // Albums
       case 2:
-        return 3; // Friends
+        return 3; // Flashbacks
       case 3:
         return 4; // Profile
       default:
@@ -112,4 +111,4 @@ class KiokuShell extends StatelessWidget {
       ),
     );
   }
-}
+}

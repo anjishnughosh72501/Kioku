@@ -8,10 +8,9 @@ import 'package:flutter_mobile/core/providers.dart';
 import 'package:flutter_mobile/features/feed/domain/i_memory_repository.dart';
 
 class MockMemoryRepository implements IMemoryRepository {
-  MockMemoryRepository({this.failCreation = false, this.failSharing = false});
+  MockMemoryRepository({this.failCreation = false});
 
   final bool failCreation;
-  final bool failSharing;
   final List<Album> albums = [const Album(id: '1', name: 'Summer')];
 
   @override
@@ -26,9 +25,7 @@ class MockMemoryRepository implements IMemoryRepository {
   }
 
   @override
-  Future<void> shareAlbum(String albumId, String email, {String role = 'writer'}) async {
-    if (failSharing) throw Exception('Drive permission error');
-  }
+  Future<void> shareAlbum(String albumId, String email, {String role = 'writer'}) async {}
 
   @override
   Future<List<AlbumMember>> getAlbumMembers(String albumId) async => [];
@@ -68,21 +65,6 @@ void main() {
 
       expect(
         () => container.read(albumsProvider.notifier).addAlbum('Failing Album'),
-        throwsA(isA<AlbumException>()),
-      );
-    });
-
-    test('share throws AlbumException on repository failure', () async {
-      final mockRepo = MockMemoryRepository(failSharing: true);
-      final container = ProviderContainer(
-        overrides: [
-          memoryRepositoryProvider.overrideWithValue(mockRepo),
-        ],
-      );
-      addTearDown(container.dispose);
-
-      expect(
-        () => container.read(albumsProvider.notifier).share('1', 'bad@example.com'),
         throwsA(isA<AlbumException>()),
       );
     });

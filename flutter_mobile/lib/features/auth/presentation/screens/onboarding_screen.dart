@@ -1,9 +1,8 @@
-/// OnboardingScreen — 3-step walkthrough introducing privacy, circles, and memories.
+/// OnboardingScreen — 3-step walkthrough introducing private diary, stories, and bulk import.
 library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:smooth_page_indicator/smooth_page_indicator.dart';
@@ -25,8 +24,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   Future<void> _completeOnboarding() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool('kioku_onboarding_done', true);
+    await prefs.setBool('first_startup_completed', true);
     if (mounted) {
-      context.go('/join');
+      context.go('/');
     }
   }
 
@@ -42,26 +42,26 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     final typography = Theme.of(context).textTheme;
 
     final pages = [
-      _OnboardingPageData(
-        icon: Icons.shield_outlined,
-        title: 'Zero-Knowledge Privacy',
+      const _OnboardingPageData(
+        icon: Icons.lock_outline_rounded,
+        title: 'Private On Your Device',
         subtitle:
-            'Your photos and videos are encrypted on your device using libsodium. Only you and friends you explicitly invite can unlock them.',
-        pill: 'Hardware Keystore Security',
+            'Your diary is sealed with on-device encryption. No cloud servers, no sharing networks, and no trackers — 100% offline and yours.',
+        pill: 'Encrypted Vault',
       ),
-      _OnboardingPageData(
-        icon: Icons.people_outline_rounded,
-        title: 'Close Friend Circles',
+      const _OnboardingPageData(
+        icon: Icons.menu_book_rounded,
+        title: 'Photos With Stories',
         subtitle:
-            'Connect using mutual friend codes and two-way requests. No algorithmic feeds or public vanity metrics — just genuine connections.',
-        pill: 'Private Mutual Sharing',
+            'Every detail is optional. Save photos and videos with a date, caption, or long-form story — now, later, or never.',
+        pill: 'Flexible Memories',
       ),
-      _OnboardingPageData(
-        icon: Icons.auto_awesome_outlined,
-        title: 'Your Memories, Forever Yours',
+      const _OnboardingPageData(
+        icon: Icons.collections_bookmark_outlined,
+        title: 'Add Many Now, Write Later',
         subtitle:
-            'Memories live directly in your personal Google Drive or local storage. You keep 100% data ownership with zero corporate lock-in.',
-        pill: 'Decentralized Storage',
+            'Import entire moments in bulk with no questions asked. A gentle "Needs details" shelf lets you revisit and write whenever you like.',
+        pill: 'Effortless Journaling',
       ),
     ];
 
@@ -98,43 +98,46 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                     return Padding(
                       padding: const EdgeInsets.symmetric(
                         horizontal: AppTheme.spacingMd,
-                        vertical: AppTheme.spacingLg,
                       ),
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           Container(
-                            width: 100,
-                            height: 100,
+                            width: 104,
+                            height: 104,
                             decoration: BoxDecoration(
-                              color: colors.primary.withValues(alpha: 0.12),
+                              color: colors.surfaceContainer,
                               shape: BoxShape.circle,
-                              border: Border.all(
-                                color: colors.primary.withValues(alpha: 0.25),
-                                width: 1.5,
-                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: colors.shadow.withValues(alpha: 0.12),
+                                  offset: const Offset(0, 4),
+                                  blurRadius: 12,
+                                ),
+                              ],
                             ),
-                            child: Icon(item.icon, size: 48, color: colors.primary),
-                          )
-                              .animate()
-                              .scale(duration: 400.ms, curve: Curves.easeOutBack),
-                          const SizedBox(height: AppTheme.spacingLg),
+                            child: Icon(
+                              item.icon,
+                              size: 48,
+                              color: colors.primary,
+                            ),
+                          ),
+                          const SizedBox(height: AppTheme.spacingXl),
                           Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 12,
                               vertical: 4,
                             ),
                             decoration: BoxDecoration(
-                              color: colors.surfaceContainerHigh,
-                              borderRadius: BorderRadius.circular(AppTheme.radiusPill),
-                              border: Border.all(color: colors.divider),
+                              color: colors.primary.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(16),
                             ),
                             child: Text(
                               item.pill,
                               style: typography.bodySmall?.copyWith(
                                 color: colors.primary,
-                                fontWeight: FontWeight.w600,
-                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.8,
                               ),
                             ),
                           ),

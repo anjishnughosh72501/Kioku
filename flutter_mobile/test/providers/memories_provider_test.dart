@@ -95,11 +95,10 @@ void main() {
       expect(updated?.first.id, 'mem_2');
     });
 
-    test('userProfileProvider emits default identity', () {
+    test('usernameProvider emits default identity', () {
       final container = ProviderContainer();
-      final profile = container.read(userProfileProvider);
-      expect(profile.username.isNotEmpty, isTrue);
-      expect(profile.friendCode.isNotEmpty, isTrue);
+      final username = container.read(usernameProvider);
+      expect(username.isNotEmpty, isTrue);
     });
   });
 }

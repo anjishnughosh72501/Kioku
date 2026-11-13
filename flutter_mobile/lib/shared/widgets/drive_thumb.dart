@@ -8,7 +8,6 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:flutter_mobile/core/drive/app_drive.dart';
 import 'package:flutter_mobile/core/models/memory.dart';
 import 'package:flutter_mobile/core/theme/index.dart';
 import 'package:flutter_mobile/core/providers.dart';
@@ -100,9 +99,6 @@ class _DriveThumbState extends ConsumerState<DriveThumb> {
       if (thumb != null) return thumb;
       return await repo.getPhotoBytes(memory.id, albumId: albumId);
     } catch (_) {
-      if (!memory.id.startsWith('mem_') && !memory.id.endsWith('.enc')) {
-        return await AppDrive.instance.photoBytes(memory.id);
-      }
       rethrow;
     }
   }
