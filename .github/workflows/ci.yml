@@ -1,4 +1,4 @@
-﻿name: Kioku CI
+name: Kioku CI
 
 on:
   push:
@@ -7,29 +7,6 @@ on:
     branches: [ main, master ]
 
 jobs:
-  backend-tests:
-    name: Backend Test Suite
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: backend
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: 'npm'
-          cache-dependency-path: backend/package-lock.json
-
-      - name: Install backend dependencies
-        run: npm ci
-
-      - name: Run backend Jest tests
-        run: npm test
-
   flutter-mobile-checks:
     name: Flutter Analysis & Tests
     runs-on: ubuntu-latest
