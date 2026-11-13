@@ -17,7 +17,6 @@ import 'features/upload/presentation/screens/upload_screen.dart';
 import 'features/profile/presentation/screens/profile_screen.dart';
 import 'features/media_viewer/presentation/screens/photo_viewer_screen.dart';
 import 'features/media_viewer/presentation/screens/video_player_screen.dart';
-import 'features/auth/presentation/screens/migration_screen.dart';
 import 'features/albums/presentation/screens/albums_screen.dart';
 import 'features/albums/presentation/screens/album_detail_screen.dart';
 
@@ -206,16 +205,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             },
           );
         },
-      ),
-      GoRoute(
-        path: '/migration',
-        name: 'migration',
-        pageBuilder: (context, state) => buildPushTransitionPage(
-          key: state.pageKey,
-          child: MigrationScreen(
-            onComplete: () => context.go('/'),
-          ),
-        ),
       ),
     ],
   );

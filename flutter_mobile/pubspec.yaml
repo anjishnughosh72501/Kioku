@@ -23,6 +23,8 @@ dependencies:
   shared_preferences: ^2.2.3
   path_provider: ^2.1.6
   flutter_secure_storage: ^9.2.4
+  drift: ^2.20.0
+  drift_flutter: 0.2.0
 
   # Cryptography (Ente-aligned E2EE)
   sodium_libs: ^2.2.1
@@ -58,6 +60,7 @@ dev_dependencies:
   mockito: ^5.4.4
   riverpod_generator: ^2.4.0
   build_runner: ^2.4.12
+  drift_dev: ^2.20.0
   custom_lint: ^0.6.4
   riverpod_lint: ^2.3.10
   path_provider_windows: ^2.3.0

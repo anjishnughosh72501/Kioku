@@ -10,7 +10,7 @@ import 'recovery_service.dart';
 class VaultRecoveryRequiredException implements Exception {
   final String message;
   const VaultRecoveryRequiredException([
-    this.message = 'An existing vault was detected, but master encryption keys are missing from secure storage. '
+    this.message = 'An existing vault was detected, but encryption keys are missing from secure storage. '
         'Please restore your access using your 24-word recovery phrase.',
   ]);
 
@@ -132,10 +132,8 @@ class KeyStore {
 
   final ISecureStorageProvider _storage;
 
-  static const _kMasterKey = 'kioku_sec_master_key';
-  static const _kDevicePubKey = 'kioku_sec_dev_pub_key';
-  static const _kDeviceSecKey = 'kioku_sec_dev_sec_key';
-  static const _kDeviceSecKeyNonce = 'kioku_sec_dev_sec_key_nonce';
+  static const _kVaultKey = 'kioku_sec_master_key';
+  static const _kLegacyMasterKey = 'kioku_sec_vault_key';
   static const _kRecoveryBlob = 'kioku_sec_recovery_blob';
   static const _kRecoveryNonce = 'kioku_sec_recovery_nonce';
   static const _kRecoveryPhraseEncrypted = 'kioku_sec_rec_phrase_enc';
@@ -143,9 +141,7 @@ class KeyStore {
   static const _kCollectionKeyPrefix = 'kioku_sec_coll_key_';
   static const _kCollectionNoncePrefix = 'kioku_sec_coll_nonce_';
 
-  Uint8List? _cachedMasterKey;
-  Uint8List? _cachedDevicePubKey;
-  Uint8List? _cachedDeviceSecKey;
+  Uint8List? _cachedVaultKey;
 
   bool _needsRecovery = false;
   bool get needsRecovery => _needsRecovery;
@@ -153,9 +149,9 @@ class KeyStore {
   /// Test hook to simulate existing encrypted data in environments without disk
   bool Function()? hasExistingDataOverride;
 
-  /// Check whether master key is absent AND existing encrypted vault data is detected.
+  /// Check whether vault key is absent AND existing encrypted vault data is detected.
   Future<bool> checkNeedsRecovery() async {
-    if (await hasMasterKey()) {
+    if (await hasVaultKey()) {
       _needsRecovery = false;
       return false;
     }
@@ -163,11 +159,14 @@ class KeyStore {
     return _needsRecovery;
   }
 
-  /// Check if master key exists
-  Future<bool> hasMasterKey() async {
-    if (_cachedMasterKey != null) return true;
-    return await _storage.containsKey(key: _kMasterKey);
+  /// Check if vault key exists
+  Future<bool> hasVaultKey() async {
+    if (_cachedVaultKey != null) return true;
+    if (await _storage.containsKey(key: _kVaultKey)) return true;
+    return await _storage.containsKey(key: _kLegacyMasterKey);
   }
+
+  Future<bool> hasMasterKey() => hasVaultKey();
 
   /// Check whether prior encrypted vault data exists on device
   Future<bool> hasExistingEncryptedData() async {
@@ -175,13 +174,12 @@ class KeyStore {
       return hasExistingDataOverride!();
     }
 
-    // 1. Check secure storage for existing collection keys or recovery blob
+    // 1. Check secure storage for existing collection keys, legacy keys, or recovery blob
     try {
       final all = await _storage.readAll();
       for (final key in all.keys) {
         if (key.startsWith(_kCollectionKeyPrefix) ||
             key == _kRecoveryBlob ||
-            key == _kDeviceSecKey ||
             key == _kRecoveryPhraseEncrypted) {
           return true;
         }
@@ -203,18 +201,21 @@ class KeyStore {
           }
         }
       }
-      final storageType = prefs.getString('kioku_storage_type');
-      if (storageType != null && storageType != 'none' && storageType.isNotEmpty) {
-        return true;
-      }
     } catch (_) {}
 
     // 3. Check physical directory on disk
     try {
       final appDocs = await getApplicationDocumentsDirectory();
-      final dir = Directory('${appDocs.path}/Kioku/Albums');
+      final dir = Directory('${appDocs.path}/Kioku/vault');
       if (dir.existsSync()) {
         final contents = dir.listSync();
+        if (contents.isNotEmpty) {
+          return true;
+        }
+      }
+      final oldDir = Directory('${appDocs.path}/Kioku/Albums');
+      if (oldDir.existsSync()) {
+        final contents = oldDir.listSync();
         if (contents.isNotEmpty) {
           return true;
         }
@@ -224,12 +225,12 @@ class KeyStore {
     return false;
   }
 
-  /// Initialize keystore: generates masterKey + device keypair if not present.
-  /// If encrypted data exists without masterKey, requires recoveryPhrase.
+  /// Initialize keystore: generates vaultKey if not present.
+  /// If encrypted data exists without vaultKey, requires recoveryPhrase.
   Future<String?> initialize({String? recoveryPhrase}) async {
     await CryptoCore.instance.init();
-    if (await hasMasterKey()) {
-      await getMasterKey();
+    if (await hasVaultKey()) {
+      await getVaultKey();
       return null;
     }
 
@@ -241,7 +242,7 @@ class KeyStore {
         return null;
       }
       throw const VaultRecoveryRequiredException(
-        'An existing vault was detected, but master encryption keys are missing from secure storage. '
+        'An existing vault was detected, but encryption keys are missing from secure storage. '
         'Please restore your access using your 24-word recovery phrase.',
       );
     }
@@ -249,28 +250,17 @@ class KeyStore {
     // Safe fresh initialization: generate 24-word recovery phrase
     final phrase = recoveryPhrase ?? RecoveryService.instance.generateRecoveryPhrase();
     final recoveryKey = RecoveryService.instance.phraseToKey(phrase);
-    final masterKey = recoveryKey;
-    await _storage.write(key: _kMasterKey, value: base64Encode(masterKey));
-    _cachedMasterKey = masterKey;
-
-    // Generate device X25519 identity keypair
-    final keyPair = CryptoCore.instance.generateKeyPair();
-    _cachedDevicePubKey = keyPair.publicKey;
-    _cachedDeviceSecKey = keyPair.secretKey;
-
-    // Wrap device private key with masterKey
-    final wrappedDeviceKey = CryptoCore.instance.wrapKey(keyPair.secretKey, masterKey);
-    await _storage.write(key: _kDevicePubKey, value: base64Encode(keyPair.publicKey));
-    await _storage.write(key: _kDeviceSecKey, value: base64Encode(wrappedDeviceKey.cipherText));
-    await _storage.write(key: _kDeviceSecKeyNonce, value: base64Encode(wrappedDeviceKey.nonce));
+    final vaultKey = recoveryKey;
+    await _storage.write(key: _kVaultKey, value: base64Encode(vaultKey));
+    _cachedVaultKey = vaultKey;
 
     // Store mutual recovery blob
-    final recoveryBlob = RecoveryService.instance.createRecoveryBlob(masterKey, recoveryKey);
+    final recoveryBlob = RecoveryService.instance.createRecoveryBlob(vaultKey, recoveryKey);
     await _storage.write(key: _kRecoveryBlob, value: base64Encode(recoveryBlob.encryptedMasterKey));
     await _storage.write(key: _kRecoveryNonce, value: base64Encode(recoveryBlob.nonce));
 
     // Store encrypted recovery phrase
-    final encPhrase = CryptoCore.instance.encryptMetadata({'phrase': phrase}, masterKey);
+    final encPhrase = CryptoCore.instance.encryptMetadata({'phrase': phrase}, vaultKey);
     await _storage.write(key: _kRecoveryPhraseEncrypted, value: base64Encode(encPhrase.cipherText));
     await _storage.write(key: _kRecoveryPhraseNonce, value: base64Encode(encPhrase.nonce));
 
@@ -278,17 +268,17 @@ class KeyStore {
     return null;
   }
 
-  /// Gets the recovery phrase decrypted using masterKey
+  /// Gets the recovery phrase decrypted using vaultKey
   Future<String> getRecoveryPhrase() async {
     final enc = await _storage.read(key: _kRecoveryPhraseEncrypted);
     final nonce = await _storage.read(key: _kRecoveryPhraseNonce);
     if (enc == null || nonce == null) return '';
     try {
-      final masterKey = await getMasterKey();
+      final vaultKey = await getVaultKey();
       final decrypted = CryptoCore.instance.decryptMetadata(
         base64Decode(enc),
         base64Decode(nonce),
-        masterKey,
+        vaultKey,
       );
       return decrypted['phrase']?.toString() ?? '';
     } catch (_) {
@@ -296,100 +286,52 @@ class KeyStore {
     }
   }
 
-  /// Gets the durable 32-byte master key (guards against data overwrite)
-  Future<Uint8List> getMasterKey() async {
-    if (_cachedMasterKey != null) return _cachedMasterKey!;
-    var raw = await _storage.read(key: _kMasterKey);
+  /// Gets the durable 32-byte vault key
+  Future<Uint8List> getVaultKey() async {
+    if (_cachedVaultKey != null) return _cachedVaultKey!;
+    var raw = await _storage.read(key: _kVaultKey);
+    raw ??= await _storage.read(key: _kLegacyMasterKey);
 
     if (raw == null || raw.isEmpty) {
       if (await hasExistingEncryptedData()) {
         _needsRecovery = true;
         throw const VaultRecoveryRequiredException(
-          'Existing encrypted vault detected without master key. Recovery required.',
+          'Existing encrypted vault detected without vault key. Recovery required.',
         );
       }
       await initialize();
-      return _cachedMasterKey!;
+      return _cachedVaultKey!;
     }
     final key = base64Decode(raw);
-    _cachedMasterKey = key;
+    _cachedVaultKey = key;
     return key;
   }
 
-  /// Gets the device public key for sharing/receiving collection keys
-  Future<Uint8List> getDevicePublicKey() async {
-    if (_cachedDevicePubKey != null) return _cachedDevicePubKey!;
-    final raw = await _storage.read(key: _kDevicePubKey);
-    if (raw == null || raw.isEmpty) {
-      await initialize();
-      return _cachedDevicePubKey!;
-    }
-    final pk = base64Decode(raw);
-    _cachedDevicePubKey = pk;
-    return pk;
-  }
+  /// Backward compatibility alias for getVaultKey()
+  Future<Uint8List> getMasterKey() => getVaultKey();
 
-  /// Gets the device secret key (unwrapped with masterKey)
-  Future<Uint8List> getDevicePrivateKey() async {
-    if (_cachedDeviceSecKey != null) return _cachedDeviceSecKey!;
-    final enc = await _storage.read(key: _kDeviceSecKey);
-    final nonceRaw = await _storage.read(key: _kDeviceSecKeyNonce);
-    if (enc == null || nonceRaw == null) {
-      await initialize();
-      return _cachedDeviceSecKey!;
-    }
-    final masterKey = await getMasterKey();
-    final sk = CryptoCore.instance.unwrapKey(
-      base64Decode(enc),
-      base64Decode(nonceRaw),
-      masterKey,
-    );
-    _cachedDeviceSecKey = sk;
-    return sk;
-  }
+  /// Compatibility alias: single vault key replaces per-album keys
+  Future<Uint8List> getOrCreateCollectionKey(String albumId) => getVaultKey();
 
-  /// Gets or generates the Album Encryption Key (AEK) / collectionKey for an album
-  Future<Uint8List> getOrCreateCollectionKey(String albumId) async {
+  /// Compatibility alias for legacy code paths
+  Future<Uint8List> rotateCollectionKey(String albumId) => getVaultKey();
+
+  /// Legacy album key read-only path for the beta importer
+  Future<Uint8List?> getLegacyAlbumKey(String albumId) async {
     final enc = await _storage.read(key: _kCollectionKeyPrefix + albumId);
     final nonce = await _storage.read(key: _kCollectionNoncePrefix + albumId);
+    if (enc == null || nonce == null) return null;
 
-    final masterKey = await getMasterKey();
-
-    if (enc != null && nonce != null) {
-      try {
-        return CryptoCore.instance.unwrapKey(
-          base64Decode(enc),
-          base64Decode(nonce),
-          masterKey,
-        );
-      } catch (_) {}
+    final vaultKey = await getVaultKey();
+    try {
+      return CryptoCore.instance.unwrapKey(
+        base64Decode(enc),
+        base64Decode(nonce),
+        vaultKey,
+      );
+    } catch (_) {
+      return null;
     }
-
-    // Generate fresh collection key for new album
-    final collectionKey = CryptoCore.instance.generateRandomKey();
-    await saveCollectionKey(albumId, collectionKey);
-    return collectionKey;
-  }
-
-  /// Saves a collection key (wrapped with masterKey)
-  Future<void> saveCollectionKey(String albumId, Uint8List collectionKey) async {
-    final masterKey = await getMasterKey();
-    final wrapped = CryptoCore.instance.wrapKey(collectionKey, masterKey);
-    await _storage.write(
-      key: _kCollectionKeyPrefix + albumId,
-      value: base64Encode(wrapped.cipherText),
-    );
-    await _storage.write(
-      key: _kCollectionNoncePrefix + albumId,
-      value: base64Encode(wrapped.nonce),
-    );
-  }
-
-  /// Rotates the collection key for an album (e.g. after removing a member)
-  Future<Uint8List> rotateCollectionKey(String albumId) async {
-    final newCollectionKey = CryptoCore.instance.generateRandomKey();
-    await saveCollectionKey(albumId, newCollectionKey);
-    return newCollectionKey;
   }
 
   /// Gets the stored recovery blob (encryptedMasterKey, nonce)
@@ -403,35 +345,7 @@ class KeyStore {
     );
   }
 
-  /// Verifies that decrypted keys successfully decrypt existing vault records
-  Future<bool> verifyVaultDecryption(Uint8List masterKey) async {
-    final all = await _storage.readAll();
-    bool checkedAny = false;
-    for (final entry in all.entries) {
-      if (entry.key.startsWith(_kCollectionKeyPrefix)) {
-        final albumId = entry.key.substring(_kCollectionKeyPrefix.length);
-        final nonceKey = _kCollectionNoncePrefix + albumId;
-        final nonceRaw = all[nonceKey];
-        if (nonceRaw != null) {
-          checkedAny = true;
-          try {
-            CryptoCore.instance.unwrapKey(
-              base64Decode(entry.value),
-              base64Decode(nonceRaw),
-              masterKey,
-            );
-          } catch (_) {
-            throw const VaultDecryptionException(
-              'The provided recovery phrase failed to decrypt the vault album keys.',
-            );
-          }
-        }
-      }
-    }
-    return checkedAny;
-  }
-
-  /// Restores masterKey from recovery phrase
+  /// Restores vaultKey from recovery phrase
   Future<void> restoreFromRecoveryPhrase(String phrase) async {
     await CryptoCore.instance.init();
     final trimmed = phrase.trim().replaceAll(RegExp(r'\s+'), ' ');
@@ -440,37 +354,25 @@ class KeyStore {
     }
     final recoveryKey = RecoveryService.instance.phraseToKey(trimmed);
     final blob = await getRecoveryBlob();
-    Uint8List recoveredMasterKey;
+    Uint8List recoveredKey;
     if (blob != null) {
       try {
-        recoveredMasterKey = RecoveryService.instance.recoverMasterKey(
+        recoveredKey = RecoveryService.instance.recoverMasterKey(
           phrase: trimmed,
           encryptedMasterKey: blob.encryptedMasterKey,
           nonce: blob.nonce,
         );
       } catch (_) {
-        recoveredMasterKey = recoveryKey;
+        throw const VaultDecryptionException();
       }
     } else {
-      recoveredMasterKey = recoveryKey;
+      recoveredKey = recoveryKey;
     }
 
-    // Verify decryption against any existing collection keys
-    await verifyVaultDecryption(recoveredMasterKey);
+    await _storage.write(key: _kVaultKey, value: base64Encode(recoveredKey));
+    _cachedVaultKey = recoveredKey;
 
-    await _storage.write(key: _kMasterKey, value: base64Encode(recoveredMasterKey));
-    _cachedMasterKey = recoveredMasterKey;
-
-    // Restore device keypair & recovery blobs
-    final keyPair = CryptoCore.instance.generateKeyPair();
-    _cachedDevicePubKey = keyPair.publicKey;
-    _cachedDeviceSecKey = keyPair.secretKey;
-    final wrappedDeviceKey = CryptoCore.instance.wrapKey(keyPair.secretKey, recoveredMasterKey);
-    await _storage.write(key: _kDevicePubKey, value: base64Encode(keyPair.publicKey));
-    await _storage.write(key: _kDeviceSecKey, value: base64Encode(wrappedDeviceKey.cipherText));
-    await _storage.write(key: _kDeviceSecKeyNonce, value: base64Encode(wrappedDeviceKey.nonce));
-
-    final recoveryBlob = RecoveryService.instance.createRecoveryBlob(recoveredMasterKey, recoveryKey);
+    final recoveryBlob = RecoveryService.instance.createRecoveryBlob(recoveredKey, recoveryKey);
     await _storage.write(
       key: _kRecoveryBlob,
       value: base64Encode(recoveryBlob.encryptedMasterKey),
@@ -480,19 +382,16 @@ class KeyStore {
       value: base64Encode(recoveryBlob.nonce),
     );
 
-    final encPhrase = CryptoCore.instance.encryptMetadata({'phrase': trimmed}, recoveredMasterKey);
+    final encPhrase = CryptoCore.instance.encryptMetadata({'phrase': trimmed}, recoveredKey);
     await _storage.write(key: _kRecoveryPhraseEncrypted, value: base64Encode(encPhrase.cipherText));
     await _storage.write(key: _kRecoveryPhraseNonce, value: base64Encode(encPhrase.nonce));
 
     _needsRecovery = false;
   }
 
-  /// Clears in-memory key cache (e.g. on sign out)
+  /// Clears in-memory key cache
   void clearMemoryCache() {
-    _cachedMasterKey = null;
-    _cachedDevicePubKey = null;
-    _cachedDeviceSecKey = null;
+    _cachedVaultKey = null;
     _needsRecovery = false;
   }
 }
-

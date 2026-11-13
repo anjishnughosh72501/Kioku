@@ -19,6 +19,31 @@ import 'package:flutter_mobile/core/utils/lru_cache.dart';
 import 'package:flutter_mobile/features/feed/data/encrypted_memory_repository.dart';
 import 'package:flutter_mobile/features/auth/presentation/widgets/username_dialog.dart';
 
+import 'package:flutter_mobile/core/database/database.dart' hide Albums, Entries;
+import 'package:flutter_mobile/core/models/diary_entry.dart';
+import 'package:flutter_mobile/core/repositories/entry_repository.dart';
+import 'package:flutter_mobile/core/repositories/entry_repository_impl.dart';
+
+final databaseProvider = Provider<AppDatabase>((ref) {
+  final db = AppDatabase();
+  ref.onDispose(db.close);
+  return db;
+});
+
+final entryRepositoryProvider = Provider<EntryRepository>((ref) {
+  final db = ref.watch(databaseProvider);
+  final keyStore = ref.watch(keyStoreProvider);
+  return EntryRepositoryImpl(database: db, keyStore: keyStore);
+});
+
+final diaryEntriesProvider = StreamProvider.family<List<DiaryEntry>, String?>((ref, albumId) {
+  return ref.watch(entryRepositoryProvider).watchEntries(albumId: albumId);
+});
+
+final needsDetailsCountProvider = StreamProvider.family<int, String?>((ref, albumId) {
+  return ref.watch(entryRepositoryProvider).watchNeedsDetailsCount(albumId: albumId);
+});
+
 final keyStoreProvider = Provider<KeyStore>((ref) => KeyStore.instance);
 
 final localStorageProvider =

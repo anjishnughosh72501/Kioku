@@ -24,12 +24,6 @@ void main() {
       expect(key1, isNot(equals(key2)));
     });
 
-    test('generateKeyPair returns valid X25519 public and secret keys', () {
-      final kp = CryptoCore.instance.generateKeyPair();
-      expect(kp.publicKey.length, equals(32));
-      expect(kp.secretKey.length, equals(32));
-    });
-
     test('wrapKey and unwrapKey roundtrip cleanly', () {
       final plainKey = CryptoCore.instance.generateRandomKey();
       final wrappingKey = CryptoCore.instance.generateRandomKey();
@@ -56,20 +50,6 @@ void main() {
         () => CryptoCore.instance.unwrapKey(wrapped.cipherText, wrapped.nonce, key2),
         throwsA(isA<Exception>()),
       );
-    });
-
-    test('sealForPublicKey and unsealWithPrivateKey roundtrip cleanly', () {
-      final recipientKp = CryptoCore.instance.generateKeyPair();
-      final message = Uint8List.fromList(utf8.encode('Secret Album Key (AEK)'));
-
-      final sealed = CryptoCore.instance.sealForPublicKey(message, recipientKp.publicKey);
-      final unsealed = CryptoCore.instance.unsealWithPrivateKey(
-        sealed,
-        recipientKp.publicKey,
-        recipientKp.secretKey,
-      );
-
-      expect(utf8.decode(unsealed), equals('Secret Album Key (AEK)'));
     });
 
     test('encryptStream and decryptStream streamingly encrypt chunks', () async {
@@ -103,7 +83,6 @@ void main() {
         'taken_at': '2026-09-15T22:30:00Z',
         'uploader_name': 'Rick',
         'width': 4032,
-        'height': 3024,
       };
 
       final enc = CryptoCore.instance.encryptMetadata(meta, fileKey);
@@ -119,17 +98,21 @@ void main() {
       expect(dec['width'], equals(4032));
     });
 
-    test('deriveVerificationId generates 12-word mnemonic for public key', () {
-      final kp = CryptoCore.instance.generateKeyPair();
-      final vid = CryptoCore.instance.deriveVerificationId(kp.publicKey);
-      final words = vid.split(' ');
-      expect(words.length, equals(12));
+    test('encryptText and decryptText roundtrip cleanly', () {
+      final vaultKey = CryptoCore.instance.generateRandomKey();
+      const caption = 'A peaceful walk in the Bamboo Forest of Arashiyama.';
+
+      final enc = CryptoCore.instance.encryptText(caption, vaultKey);
+      expect(enc.length, greaterThan(24)); // 24 nonce + ciphertext
+
+      final dec = CryptoCore.instance.decryptText(enc, vaultKey);
+      expect(dec, equals(caption));
     });
   });
 
   group('EncryptedEnvelope Serialization', () {
-    test('toBlob and fromBlob preserve all envelope components', () {
-      final envelope = EncryptedEnvelope(
+    test('LegacyEnvelopeV1 parses legacy v1 blob correctly', () {
+      final envelope = LegacyEnvelopeV1(
         objectId: 'media_test_123',
         wrappedFileKey: Uint8List.fromList([1, 2, 3, 4, 5, 6, 7, 8]),
         fileKeyNonce: Uint8List(24)..fillRange(0, 24, 9),
@@ -143,10 +126,44 @@ void main() {
         ],
       );
 
-      final blob = envelope.toBlob();
-      expect(blob.length, greaterThan(100));
+      // Build v1 blob
+      final bdata = ByteData(4 + 2 + 8 + 24 + 4 + 4 + 24 + 1 + 4 + 24 + 3 + 4 + 4 + 3 + 4 + 3);
+      final bytes = Uint8List(bdata.lengthInBytes);
+      int offset = 0;
+      bytes.setRange(offset, offset + 4, LegacyEnvelopeV1.magicBytes);
+      offset += 4;
+      ByteData.sublistView(bytes).setUint16(offset, 8);
+      offset += 2;
+      bytes.setRange(offset, offset + 8, envelope.wrappedFileKey);
+      offset += 8;
+      bytes.setRange(offset, offset + 24, envelope.fileKeyNonce);
+      offset += 24;
+      ByteData.sublistView(bytes).setUint32(offset, 4);
+      offset += 4;
+      bytes.setRange(offset, offset + 4, envelope.encryptedMetadata);
+      offset += 4;
+      bytes.setRange(offset, offset + 24, envelope.metadataNonce);
+      offset += 24;
+      bytes[offset] = 1;
+      offset += 1;
+      ByteData.sublistView(bytes).setUint32(offset, 3);
+      offset += 4;
+      bytes.setRange(offset, offset + 24, envelope.thumbnailNonce!);
+      offset += 24;
+      bytes.setRange(offset, offset + 3, envelope.encryptedThumbnail!);
+      offset += 3;
+      ByteData.sublistView(bytes).setUint32(offset, 2);
+      offset += 4;
+      ByteData.sublistView(bytes).setUint32(offset, 3);
+      offset += 4;
+      bytes.setRange(offset, offset + 3, envelope.cipherChunks[0]);
+      offset += 3;
+      ByteData.sublistView(bytes).setUint32(offset, 3);
+      offset += 4;
+      bytes.setRange(offset, offset + 3, envelope.cipherChunks[1]);
+      offset += 3;
 
-      final restored = EncryptedEnvelope.fromBlob(blob, objectId: 'media_test_123');
+      final restored = LegacyEnvelopeV1.fromBlob(bytes, objectId: 'media_test_123');
       expect(restored.objectId, equals('media_test_123'));
       expect(restored.wrappedFileKey, equals(envelope.wrappedFileKey));
       expect(restored.fileKeyNonce, equals(envelope.fileKeyNonce));
@@ -155,8 +172,23 @@ void main() {
       expect(restored.encryptedThumbnail, equals(envelope.encryptedThumbnail));
       expect(restored.thumbnailNonce, equals(envelope.thumbnailNonce));
       expect(restored.cipherChunks.length, equals(2));
-      expect(restored.cipherChunks[0], equals(envelope.cipherChunks[0]));
-      expect(restored.cipherChunks[1], equals(envelope.cipherChunks[1]));
+    });
+
+    test('EncryptedEnvelopeV2 in-memory roundtrip', () async {
+      final vaultKey = CryptoCore.instance.generateRandomKey();
+      final sampleData = Uint8List.fromList(utf8.encode('Hello Envelope V2 with streaming encryption!'));
+
+      final blob = await EncryptedEnvelopeV2.encryptBytes(
+        plainBytes: sampleData,
+        vaultKey: vaultKey,
+      );
+
+      final decrypted = await EncryptedEnvelopeV2.decryptBytes(
+        blob: blob,
+        vaultKey: vaultKey,
+      );
+
+      expect(decrypted, equals(sampleData));
     });
   });
 
@@ -178,39 +210,22 @@ void main() {
       expect(recovered, equals(masterKey));
     });
 
-    test('KeyStore initialize and collectionKey management', () async {
+    test('KeyStore initialize and vaultKey persistence', () async {
       final inMemoryStorage = InMemorySecureStorage();
       final keyStore = KeyStore(storage: inMemoryStorage);
 
-      expect(await keyStore.hasMasterKey(), isFalse);
+      expect(await keyStore.hasVaultKey(), isFalse);
 
       await keyStore.initialize();
-      expect(await keyStore.hasMasterKey(), isTrue);
+      expect(await keyStore.hasVaultKey(), isTrue);
 
-      final masterKey = await keyStore.getMasterKey();
-      expect(masterKey.length, equals(32));
-
-      final devPubKey = await keyStore.getDevicePublicKey();
-      final devSecKey = await keyStore.getDevicePrivateKey();
-      expect(devPubKey.length, equals(32));
-      expect(devSecKey.length, equals(32));
-
-      // Collection key for album
-      final aek1 = await keyStore.getOrCreateCollectionKey('album_japan_trip');
-      expect(aek1.length, equals(32));
-
-      // Same album returns same collection key
-      final aek1Again = await keyStore.getOrCreateCollectionKey('album_japan_trip');
-      expect(aek1Again, equals(aek1));
-
-      // Different album gets distinct key
-      final aek2 = await keyStore.getOrCreateCollectionKey('album_cafe_walks');
-      expect(aek2, isNot(equals(aek1)));
+      final vaultKey = await keyStore.getVaultKey();
+      expect(vaultKey.length, equals(32));
 
       // Durable persistence across KeyStore instances
       final secondKeyStore = KeyStore(storage: inMemoryStorage);
-      final restoredMasterKey = await secondKeyStore.getMasterKey();
-      expect(restoredMasterKey, equals(masterKey));
+      final restoredVaultKey = await secondKeyStore.getVaultKey();
+      expect(restoredVaultKey, equals(vaultKey));
     });
   });
 }

@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
-import 'package:bip39/bip39.dart' as bip39;
 import 'package:sodium_libs/sodium_libs.dart';
 
 class WrappedKey {
@@ -32,18 +31,9 @@ class CryptoCore {
     _sodium = customSodium ?? await SodiumInit.init();
   }
 
-  /// 256-bit random key (used for MasterKey, CollectionKey, FileKey, RecoveryKey)
+  /// 256-bit random key (used for VaultKey, FileKey, RecoveryKey)
   Uint8List generateRandomKey() {
     return sodium.randombytes.buf(32);
-  }
-
-  /// Generate X25519 keypair for anonymous public-key encryption (crypto_box_seal)
-  ({Uint8List publicKey, Uint8List secretKey}) generateKeyPair() {
-    final kp = sodium.crypto.box.keyPair();
-    final pk = Uint8List.fromList(kp.publicKey);
-    final sk = kp.secretKey.extractBytes();
-    kp.dispose();
-    return (publicKey: pk, secretKey: sk);
   }
 
   /// Wrap a symmetric key or secret using crypto_secretbox_easy (XSalsa20-Poly1305)
@@ -73,32 +63,6 @@ class CryptoCore {
       );
     } finally {
       secureWrappingKey.dispose();
-    }
-  }
-
-  /// Seal a key or message for a recipient's X25519 public key (crypto_box_seal)
-  Uint8List sealForPublicKey(Uint8List message, Uint8List recipientPublicKey) {
-    return sodium.crypto.box.seal(
-      message: message,
-      publicKey: recipientPublicKey,
-    );
-  }
-
-  /// Unseal a message sealed with crypto_box_seal using own keypair
-  Uint8List unsealWithPrivateKey(
-    Uint8List cipherText,
-    Uint8List recipientPublicKey,
-    Uint8List recipientSecretKey,
-  ) {
-    final secureSk = sodium.secureCopy(recipientSecretKey);
-    try {
-      return sodium.crypto.box.sealOpen(
-        cipherText: cipherText,
-        publicKey: recipientPublicKey,
-        secretKey: secureSk,
-      );
-    } finally {
-      secureSk.dispose();
     }
   }
 
@@ -214,15 +178,25 @@ class CryptoCore {
     return jsonDecode(jsonStr) as Map<String, dynamic>;
   }
 
-  /// Derive a 12-word BIP39 mnemonic Safety Number / Verification ID from an X25519 public key.
-  /// Used for Ente / Signal style out-of-band identity verification.
-  String deriveVerificationId(Uint8List publicKey) {
-    // Hash public key with genericHash (BLAKE2b) or SHA256 (16 bytes = 128 bit entropy = 12 words)
-    final hash16 = sodium.crypto.genericHash(
-      message: publicKey,
-      outLen: 16,
-    );
-    final hexStr = hash16.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
-    return bip39.entropyToMnemonic(hexStr);
+  /// Encrypt text with vault key, storing the 24-byte nonce prepended to the ciphertext.
+  Uint8List encryptText(String text, Uint8List key) {
+    final plainBytes = Uint8List.fromList(utf8.encode(text));
+    final wrapped = wrapKey(plainBytes, key);
+    final result = Uint8List(wrapped.nonce.length + wrapped.cipherText.length);
+    result.setRange(0, wrapped.nonce.length, wrapped.nonce);
+    result.setRange(wrapped.nonce.length, result.length, wrapped.cipherText);
+    return result;
+  }
+
+  /// Decrypt text from a blob containing [24-byte nonce][ciphertext].
+  String decryptText(Uint8List blob, Uint8List key) {
+    const nonceLen = 24;
+    if (blob.length < nonceLen) {
+      throw const FormatException('Blob too short for nonce');
+    }
+    final nonce = Uint8List.sublistView(blob, 0, nonceLen);
+    final cipherText = Uint8List.sublistView(blob, nonceLen);
+    final plainBytes = unwrapKey(cipherText, nonce, key);
+    return utf8.decode(plainBytes);
   }
 }

@@ -17,10 +17,13 @@
 7. **Dock navigation**: 5 slots preserved: Home, Albums, Capture, Flashbacks (replacing Friends), Profile.
 8. **Decrypted temp video cleanup**: Swept securely on exit and on app boot, matching existing `VideoPlayerScreen` safety guarantees.
 
+9. **Keyset pagination cursor**: `EntryCursor` uses effective date string (`YYYY-MM-DD`), `addedAt` timestamp, and entry `id` for strictly deterministic pagination.
+10. **Envelope v2 chunk framing**: 4-byte big-endian uint32 length prefix per SecretStream chunk ensures streaming pull compatibility without memory buffering.
+
 ## Implementation Tracking
 - [x] **Phase 0**: Baseline recorded (Analysis: 0 issues, Tests: 117/117 passed).
 - [x] **Phase 1**: Remove sharing and cloud (backend, friends, cloud providers, social routes & UI, unused deps). Static analysis 0 issues, all 57 tests passed.
-- [ ] **Phase 2**: Foundations (drift DB, simplified KeyStore, envelope v2 streaming, EntryRepository, beta importer).
+- [x] **Phase 2**: Foundations (drift DB, simplified KeyStore, envelope v2 streaming, EntryRepository, beta importer). Analysis: 0 issues, all 61 tests passed.
 - [ ] **Phase 3**: Add flows (upload screen overhaul, EXIF capture date, bulk import with progress/resume).
 - [ ] **Phase 4**: Read and edit (feed/albums/detail/viewers with new repository, edit details sheet, fill-in pager, "No date" group).
 - [ ] **Phase 5**: Flashbacks and copy (Flashbacks in dock, copy rewrites, slim profile screen).

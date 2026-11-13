@@ -1,49 +1,14 @@
 /// Local models for Kioku memories and albums.
 library;
 
-/// An album is a collection of diary entries.
-class Album {
-  const Album({
-    required this.id,
-    required this.name,
-    this.thumbnailPath,
-    this.storageType = 'local',
-  });
+export 'album.dart';
 
-  final String id;
-  final String name;
-  final String? thumbnailPath;
-  final String storageType;
-
-  /// Display name.
-  String get title => name;
-
-  Album copyWith({
-    String? id,
-    String? name,
-    String? thumbnailPath,
-    String? storageType,
-  }) {
-    return Album(
-      id: id ?? this.id,
-      name: name ?? this.name,
-      thumbnailPath: thumbnailPath ?? this.thumbnailPath,
-      storageType: storageType ?? this.storageType,
-    );
-  }
-}
-
-/// A person the album folder is shared with (legacy model).
+/// Legacy model retained for mock compatibility during migration.
 class AlbumMember {
-  const AlbumMember({
-    required this.email,
-    required this.role,
-    this.displayName,
-  });
-
   final String email;
   final String role;
   final String? displayName;
+  const AlbumMember({required this.email, required this.role, this.displayName});
 }
 
 /// A single memory with app metadata.
