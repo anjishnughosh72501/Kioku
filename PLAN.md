@@ -19,7 +19,7 @@
 
 ## Implementation Tracking
 - [x] **Phase 0**: Baseline recorded (Analysis: 0 issues, Tests: 117/117 passed).
-- [ ] **Phase 1**: Remove sharing and cloud (backend, friends, cloud providers, social routes & UI, unused deps).
+- [x] **Phase 1**: Remove sharing and cloud (backend, friends, cloud providers, social routes & UI, unused deps). Static analysis 0 issues, all 57 tests passed.
 - [ ] **Phase 2**: Foundations (drift DB, simplified KeyStore, envelope v2 streaming, EntryRepository, beta importer).
 - [ ] **Phase 3**: Add flows (upload screen overhaul, EXIF capture date, bulk import with progress/resume).
 - [ ] **Phase 4**: Read and edit (feed/albums/detail/viewers with new repository, edit details sheet, fill-in pager, "No date" group).
