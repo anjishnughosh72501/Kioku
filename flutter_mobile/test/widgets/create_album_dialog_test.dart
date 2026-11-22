@@ -1,4 +1,3 @@
-import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,47 +5,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 // ignore: depend_on_referenced_packages
 import 'package:path_provider_windows/path_provider_windows.dart';
-import 'package:flutter_mobile/core/models/memory.dart';
 import 'package:flutter_mobile/core/providers.dart';
 import 'package:flutter_mobile/core/theme/index.dart';
-import 'package:flutter_mobile/features/feed/domain/i_memory_repository.dart';
 import 'package:flutter_mobile/shared/widgets/create_album_dialog.dart';
-
-class MockMemoryRepo implements IMemoryRepository {
-  final List<Album> createdAlbums = [];
-
-  @override
-  Future<List<Album>> getAlbums() async => createdAlbums;
-
-  @override
-  Future<Album> createAlbum(String name) async {
-    final album = Album(id: 'album_${createdAlbums.length + 1}', name: name);
-    createdAlbums.add(album);
-    return album;
-  }
-
-  @override
-  Future<void> shareAlbum(String albumId, String email, {String role = 'writer'}) async {}
-
-  @override
-  Future<List<AlbumMember>> getAlbumMembers(String albumId) async => [];
-
-  @override
-  Future<List<KiokuMemory>> getMemories(String albumId) async => [];
-
-  @override
-  Future<({List<KiokuMemory> items, String? nextPageToken})> getMemoriesPage(
-    String albumId, {
-    int pageSize = 30,
-    String? pageToken,
-  }) async => (items: <KiokuMemory>[], nextPageToken: null);
-
-  @override
-  Future<void> deleteMemory(String fileId, {String? albumId}) async {}
-
-  @override
-  Future<Uint8List?> getThumbnailBytes(String memoryId, {required String albumId}) async => null;
-}
+import '../helpers/fake_entry_repository.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -56,10 +18,10 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  Widget buildTestWidget(Widget child, MockMemoryRepo repo) {
+  Widget buildTestWidget(Widget child, FakeEntryRepository repo) {
     return ProviderScope(
       overrides: [
-        memoryRepositoryProvider.overrideWithValue(repo),
+        entryRepositoryProvider.overrideWithValue(repo),
       ],
       child: MaterialApp(
         theme: AppTheme.coffeeLight(),
@@ -70,7 +32,7 @@ void main() {
 
   group('CreateAlbumDialog', () {
     testWidgets('shows validation error when submitting empty name', (tester) async {
-      final repo = MockMemoryRepo();
+      final repo = FakeEntryRepository();
       await tester.pumpWidget(
         buildTestWidget(
           Builder(
@@ -93,11 +55,11 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Please enter an album name'), findsOneWidget);
-      expect(repo.createdAlbums.isEmpty, isTrue);
+      expect(repo.albums.isEmpty, isTrue);
     });
 
     testWidgets('creates album and closes dialog on valid input', (tester) async {
-      final repo = MockMemoryRepo();
+      final repo = FakeEntryRepository();
       await tester.pumpWidget(
         buildTestWidget(
           Builder(
@@ -115,10 +77,12 @@ void main() {
 
       await tester.enterText(find.byType(TextField), 'Kyoto Trip 2026');
       await tester.tap(find.text('Create'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
       await tester.pumpAndSettle();
 
-      expect(repo.createdAlbums.length, 1);
-      expect(repo.createdAlbums.first.name, 'Kyoto Trip 2026');
+      expect(repo.albums.length, 1);
+      expect(repo.albums.first.name, 'Kyoto Trip 2026');
       expect(find.byType(CreateAlbumDialog), findsNothing);
     });
   });

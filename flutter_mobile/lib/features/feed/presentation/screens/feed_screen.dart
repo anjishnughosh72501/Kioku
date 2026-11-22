@@ -5,18 +5,28 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:flutter_mobile/core/models/memory.dart';
+import 'package:flutter_mobile/core/models/diary_entry.dart';
 import 'package:flutter_mobile/core/providers.dart';
 import 'package:flutter_mobile/core/theme/index.dart';
-import 'package:flutter_mobile/features/feed/presentation/controllers/feed_controller.dart';
 import 'package:flutter_mobile/features/feed/presentation/widgets/memory_card.dart';
 import 'package:flutter_mobile/features/feed/presentation/widgets/album_dropdown.dart';
 import 'package:flutter_mobile/features/auth/presentation/widgets/username_dialog.dart';
 import 'package:flutter_mobile/shared/design_system/index.dart';
-import 'package:flutter_mobile/shared/widgets/clay_card.dart';
 import 'package:flutter_mobile/shared/widgets/create_album_dialog.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+
+sealed class _FeedEntry {}
+
+class _FeedDayHeaderEntry extends _FeedEntry {
+  final DateTime? day; // null for "No date" group
+  _FeedDayHeaderEntry(this.day);
+}
+
+class _FeedMemoryEntry extends _FeedEntry {
+  final DiaryEntry entry;
+  _FeedMemoryEntry(this.entry);
+}
 
 class FeedScreen extends ConsumerStatefulWidget {
   const FeedScreen({super.key});
@@ -31,7 +41,6 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
   @override
   void initState() {
     super.initState();
-    _scrollController.addListener(_onScroll);
     SharedPreferences.getInstance().then((prefs) {
       final hasPrompted = prefs.getBool('kioku_username_prompted') ?? false;
       if (!hasPrompted) {
@@ -44,35 +53,61 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
     });
   }
 
-  void _onScroll() {
-    if (_scrollController.hasClients) {
-      final current = _scrollController.offset;
-      final max = _scrollController.position.maxScrollExtent;
-      if (FeedController.shouldPrefetch(offset: current, maxScrollExtent: max)) {
-        ref.read(memoriesProvider.notifier).loadMore();
-      }
-    }
-  }
-
   @override
   void dispose() {
-    _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
     super.dispose();
+  }
+
+  List<_FeedEntry> _groupEntries(List<DiaryEntry> items) {
+    final datedEntries = <DateTime, List<DiaryEntry>>{};
+    final undatedEntries = <DiaryEntry>[];
+
+    for (final item in items) {
+      if (!item.isUndated) {
+        final date = item.datedDate!;
+        final dayKey = DateTime(date.year, date.month, date.day);
+        datedEntries.putIfAbsent(dayKey, () => []).add(item);
+      } else {
+        undatedEntries.add(item);
+      }
+    }
+
+    final sortedKeys = datedEntries.keys.toList()..sort((a, b) => b.compareTo(a));
+
+    final feedEntries = <_FeedEntry>[];
+    for (final day in sortedKeys) {
+      feedEntries.add(_FeedDayHeaderEntry(day));
+      for (final item in datedEntries[day]!) {
+        feedEntries.add(_FeedMemoryEntry(item));
+      }
+    }
+
+    if (undatedEntries.isNotEmpty) {
+      feedEntries.add(_FeedDayHeaderEntry(null)); // "No date" group at the end
+      for (final item in undatedEntries) {
+        feedEntries.add(_FeedMemoryEntry(item));
+      }
+    }
+
+    return feedEntries;
   }
 
   @override
   Widget build(BuildContext context) {
     final colors = context.kiokuColors;
     final typography = Theme.of(context).textTheme;
-    final memoriesAsync = ref.watch(memoriesProvider);
+    final activeAlbumId = ref.watch(activeAlbumProvider);
+    final entriesAsync = ref.watch(diaryEntriesProvider(activeAlbumId));
 
     return Scaffold(
       backgroundColor: colors.background,
       body: SafeArea(
         bottom: false,
         child: RefreshIndicator(
-          onRefresh: () => ref.read(memoriesProvider.notifier).refresh(),
+          onRefresh: () async {
+            ref.invalidate(diaryEntriesProvider(activeAlbumId));
+          },
           color: colors.primary,
           child: CustomScrollView(
             controller: _scrollController,
@@ -96,7 +131,7 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
                       .slideY(begin: -0.06, end: 0, duration: 300.ms),
                 ),
               ),
-              ..._buildFeedSlivers(memoriesAsync, colors, typography),
+              ..._buildFeedSlivers(entriesAsync, colors, typography),
             ],
           ),
         ),
@@ -104,10 +139,7 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
     );
   }
 
-  Widget _buildHeader(
-    AppColors colors,
-    TextTheme typography,
-  ) {
+  Widget _buildHeader(AppColors colors, TextTheme typography) {
     final username = ref.watch(usernameProvider);
 
     return Padding(
@@ -171,16 +203,12 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
   }
 
   List<Widget> _buildFeedSlivers(
-    AsyncValue<List<KiokuMemory>> memoriesAsync,
+    AsyncValue<List<DiaryEntry>> entriesAsync,
     AppColors colors,
     TextTheme typography,
   ) {
-    final loading = memoriesAsync.isLoading && memoriesAsync.value == null;
-    final error = memoriesAsync.error;
-    final items = memoriesAsync.value ?? <KiokuMemory>[];
-
-    if (loading) {
-      return [
+    return entriesAsync.when(
+      loading: () => [
         const SliverFillRemaining(
           hasScrollBody: false,
           child: Padding(
@@ -188,96 +216,68 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
             child: MemorySkeleton(),
           ),
         ),
-      ];
-    }
-
-    if (error != null) {
-      return [
+      ],
+      error: (error, _) => [
         SliverFillRemaining(
           hasScrollBody: false,
           child: _buildErrorState(error, colors, typography),
         ),
-      ];
-    }
+      ],
+      data: (items) {
+        if (items.isEmpty) {
+          return [
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: _buildEmptyState(colors, typography),
+            ),
+          ];
+        }
 
-    if (items.isEmpty) {
-      return [
-        SliverFillRemaining(
-          hasScrollBody: false,
-          child: _buildEmptyState(colors, typography),
-        ),
-      ];
-    }
+        final feedEntries = _groupEntries(items);
 
-    final grouped = ref.watch(groupedMemoriesProvider);
+        return [
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppTheme.spacingMd,
+              vertical: AppTheme.spacingSm,
+            ),
+            sliver: SliverList(
+              delegate: SliverChildBuilderDelegate(
+                (context, index) {
+                  final item = feedEntries[index];
 
-    final entries = <_FeedEntry>[];
-    for (final group in grouped) {
-      entries.add(_FeedDayHeaderEntry(group.day));
-      for (final memory in group.items) {
-        entries.add(_FeedMemoryEntry(memory));
-      }
-    }
+                  if (item is _FeedDayHeaderEntry) {
+                    return _buildDayHeader(item.day, colors, typography);
+                  }
 
-    return [
-      SliverPadding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppTheme.spacingMd,
-          vertical: AppTheme.spacingSm,
-        ),
-        sliver: SliverList(
-          delegate: SliverChildBuilderDelegate(
-            (context, index) {
-              final entry = entries[index];
+                  if (item is _FeedMemoryEntry) {
+                    final entry = item.entry;
+                    return Padding(
+                      key: ValueKey('entry_${entry.id}'),
+                      padding: const EdgeInsets.only(bottom: AppTheme.spacingMd),
+                      child: MemoryCard(
+                        item: entry,
+                        colors: colors,
+                        typography: typography,
+                      ),
+                    );
+                  }
 
-              if (entry is _FeedDayHeaderEntry) {
-                return _buildDayHeader(entry.day, colors, typography);
-              }
-
-              if (entry is _FeedMemoryEntry) {
-                final memory = entry.memory;
-                return Padding(
-                  key: ValueKey('memory_${memory.id}'),
-                  padding: const EdgeInsets.only(bottom: AppTheme.spacingMd),
-                  child: MemoryCard(
-                    item: memory,
-                    colors: colors,
-                    typography: typography,
-                  ),
-                );
-              }
-
-              return const SizedBox.shrink();
-            },
-            childCount: entries.length,
-          ),
-        ),
-      ),
-      Consumer(
-        builder: (context, ref, _) {
-          final isPaginating = ref.watch(isPaginatingMemoriesProvider);
-          if (!isPaginating) return const SliverToBoxAdapter(child: SizedBox(height: 80));
-          return SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 24),
-              child: Center(
-                child: SizedBox(
-                  width: 24,
-                  height: 24,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2.2,
-                    valueColor: AlwaysStoppedAnimation<Color>(colors.primary),
-                  ),
-                ),
+                  return const SizedBox.shrink();
+                },
+                childCount: feedEntries.length,
               ),
             ),
-          );
-        },
-      ),
-    ];
+          ),
+          const SliverToBoxAdapter(child: SizedBox(height: 80)),
+        ];
+      },
+    );
   }
 
-  Widget _buildDayHeader(DateTime day, AppColors colors, TextTheme typography) {
+  Widget _buildDayHeader(DateTime? day, AppColors colors, TextTheme typography) {
+    final title = day != null ? _formatDayHeader(day) : 'No date';
+
     return Padding(
       padding: const EdgeInsets.only(
         top: AppTheme.spacingLg,
@@ -292,7 +292,7 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
               borderRadius: BorderRadius.circular(12),
             ),
             child: Text(
-              _formatDayHeader(day),
+              title,
               style: typography.bodySmall?.copyWith(
                 color: colors.primary,
                 fontWeight: FontWeight.w600,
@@ -349,25 +349,17 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.lock_clock_outlined, size: 48, color: colors.inkSubtle),
+            Icon(Icons.error_outline, size: 48, color: colors.danger),
             const SizedBox(height: AppTheme.spacingMd),
             Text(
-              'Could not load diary',
-              style: typography.headlineSmall?.copyWith(
-                color: colors.ink,
-                fontSize: 18,
-              ),
+              'Could not load your diary',
+              style: typography.headlineSmall?.copyWith(color: colors.ink),
             ),
             const SizedBox(height: AppTheme.spacingSm),
             Text(
-              error.toString(),
+              '$error',
+              style: typography.bodySmall?.copyWith(color: colors.inkMuted),
               textAlign: TextAlign.center,
-              style: typography.bodyMedium?.copyWith(color: colors.inkMuted),
-            ),
-            const SizedBox(height: AppTheme.spacingLg),
-            ClayButton(
-              label: 'Retry',
-              onPressed: () => ref.read(memoriesProvider.notifier).refresh(),
             ),
           ],
         ),
@@ -377,50 +369,22 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
 
   Widget _buildEmptyState(AppColors colors, TextTheme typography) {
     final albums = ref.watch(albumsProvider).valueOrNull ?? [];
-    final hasAlbums = albums.isNotEmpty;
+    if (albums.isEmpty) {
+      return KiokuEmptyState(
+        icon: Icons.photo_library_outlined,
+        title: 'Start your private diary',
+        subtitle: 'Create your first album to collect and preserve memories on your device.',
+        buttonText: 'Create Album',
+        onButtonPressed: () => CreateAlbumDialog.show(context),
+      );
+    }
 
     return KiokuEmptyState(
-      icon: hasAlbums ? Icons.add_photo_alternate_outlined : Icons.collections_bookmark_outlined,
-      title: hasAlbums ? 'Your diary is ready' : 'Start your diary',
-      subtitle: hasAlbums
-          ? 'Tap the button below to add your first photo or story.'
-          : 'Create your first album to begin preserving memories.',
-      buttonText: hasAlbums ? 'Add Entry' : 'Create Album',
-      onButtonPressed: () async {
-        if (hasAlbums) {
-          context.push('/upload');
-        } else {
-          final name = await CreateAlbumDialog.show(context);
-          if (name != null && mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text('Album "$name" created')),
-            );
-          }
-        }
-      },
-      secondaryButtonText: hasAlbums ? 'Create another album' : null,
-      onSecondaryPressed: hasAlbums
-          ? () async {
-              final name = await CreateAlbumDialog.show(context);
-              if (name != null && mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text('Album "$name" created')),
-                );
-              }
-            }
-          : null,
+      icon: Icons.camera_alt_outlined,
+      title: 'This album is empty',
+      subtitle: 'Add a photo or video to begin your story in this album.',
+      buttonText: 'Add Entry',
+      onButtonPressed: () => context.push('/upload'),
     );
   }
-}
-
-sealed class _FeedEntry {}
-
-class _FeedDayHeaderEntry extends _FeedEntry {
-  _FeedDayHeaderEntry(this.day);
-  final DateTime day;
-}
-
-class _FeedMemoryEntry extends _FeedEntry {
-  _FeedMemoryEntry(this.memory);
-  final KiokuMemory memory;
 }

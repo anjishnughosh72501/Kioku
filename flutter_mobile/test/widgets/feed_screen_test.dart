@@ -1,4 +1,3 @@
-import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,46 +5,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path_provider_windows/path_provider_windows.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:flutter_mobile/core/models/memory.dart';
+import 'package:flutter_mobile/core/models/album.dart';
+import 'package:flutter_mobile/core/models/diary_entry.dart';
 import 'package:flutter_mobile/core/providers.dart';
 import 'package:flutter_mobile/core/theme/index.dart';
-import 'package:flutter_mobile/features/feed/domain/i_memory_repository.dart';
 import 'package:flutter_mobile/features/feed/presentation/screens/feed_screen.dart';
-
-class MockMemoryRepo implements IMemoryRepository {
-  MockMemoryRepo({this.memories = const [], this.albums = const []});
-
-  final List<KiokuMemory> memories;
-  final List<Album> albums;
-
-  @override
-  Future<List<Album>> getAlbums() async => albums;
-
-  @override
-  Future<Album> createAlbum(String name) async => Album(id: 'new_id', name: name);
-
-  @override
-  Future<void> shareAlbum(String albumId, String email, {String role = 'writer'}) async {}
-
-  @override
-  Future<List<AlbumMember>> getAlbumMembers(String albumId) async => [];
-
-  @override
-  Future<List<KiokuMemory>> getMemories(String albumId) async => memories;
-
-  @override
-  Future<({List<KiokuMemory> items, String? nextPageToken})> getMemoriesPage(
-    String albumId, {
-    int pageSize = 30,
-    String? pageToken,
-  }) async => (items: memories, nextPageToken: null);
-
-  @override
-  Future<void> deleteMemory(String fileId, {String? albumId}) async {}
-
-  @override
-  Future<Uint8List?> getThumbnailBytes(String memoryId, {required String albumId}) async => null;
-}
+import '../helpers/fake_entry_repository.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -60,16 +25,16 @@ void main() {
   });
 
   group('FeedScreen', () {
-    testWidgets('renders empty state when album has no memories', (tester) async {
-      final repo = MockMemoryRepo(
-        albums: [const Album(id: 'album_1', name: 'Summer')],
-        memories: [],
+    testWidgets('renders empty state when album has no entries', (tester) async {
+      final repo = FakeEntryRepository(
+        albums: [Album(id: 'album_1', name: 'Summer', createdAt: DateTime.now())],
+        entries: [],
       );
 
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            memoryRepositoryProvider.overrideWithValue(repo),
+            entryRepositoryProvider.overrideWithValue(repo),
           ],
           child: MaterialApp(
             theme: AppTheme.coffeeLight(),
@@ -80,20 +45,20 @@ void main() {
 
       await tester.pumpAndSettle();
 
-      expect(find.text('Your diary is ready'), findsOneWidget);
+      expect(find.text('This album is empty'), findsOneWidget);
       expect(find.text('Add Entry'), findsOneWidget);
     });
 
     testWidgets('renders empty state when no albums exist', (tester) async {
-      final repo = MockMemoryRepo(
+      final repo = FakeEntryRepository(
         albums: [],
-        memories: [],
+        entries: [],
       );
 
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            memoryRepositoryProvider.overrideWithValue(repo),
+            entryRepositoryProvider.overrideWithValue(repo),
           ],
           child: MaterialApp(
             theme: AppTheme.coffeeLight(),
@@ -104,20 +69,23 @@ void main() {
 
       await tester.pumpAndSettle();
 
-      expect(find.text('Start your diary'), findsOneWidget);
+      expect(find.text('Start your private diary'), findsOneWidget);
       expect(find.text('Create Album'), findsOneWidget);
     });
 
-    testWidgets('renders memory cards when memories exist', (tester) async {
-      final repo = MockMemoryRepo(
-        albums: [const Album(id: 'album_1', name: 'Summer')],
-        memories: [
-          KiokuMemory(
+    testWidgets('renders memory cards when entries exist', (tester) async {
+      final repo = FakeEntryRepository(
+        albums: [Album(id: 'album_1', name: 'Summer', createdAt: DateTime.now())],
+        entries: [
+          DiaryEntry(
             id: 'mem_1',
+            albumId: 'album_1',
+            kind: 'image',
+            mime: 'image/jpeg',
             fileName: 'pic.jpg',
-            mimeType: 'image/jpeg',
+            sizeBytes: 100,
+            mediaPath: 'vault/media/test.enc',
             caption: 'Morning matcha latte',
-            takenAtIso: DateTime(2026, 6, 15, 9, 30).toIso8601String(),
             addedAt: DateTime(2026, 6, 15),
           ),
         ],
@@ -126,7 +94,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            memoryRepositoryProvider.overrideWithValue(repo),
+            entryRepositoryProvider.overrideWithValue(repo),
           ],
           child: MaterialApp(
             theme: AppTheme.coffeeLight(),

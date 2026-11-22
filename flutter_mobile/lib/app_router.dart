@@ -6,7 +6,9 @@ import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/crypto/key_store.dart';
-import 'core/models/memory.dart';
+import 'core/models/album.dart';
+import 'core/models/diary_entry.dart';
+import 'features/albums/presentation/screens/fill_in_details_screen.dart';
 import 'features/auth/presentation/screens/recovery_key_screen.dart';
 import 'features/auth/presentation/screens/splash_screen.dart';
 import 'features/auth/presentation/screens/onboarding_screen.dart';
@@ -176,11 +178,26 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(
+        path: '/fill-in-details',
+        name: 'fill-in-details',
+        pageBuilder: (context, state) {
+          final albumId = state.extra as String?;
+          return CustomTransitionPage(
+            key: state.pageKey,
+            child: FillInDetailsScreen(albumId: albumId),
+            transitionDuration: const Duration(milliseconds: 300),
+            transitionsBuilder: (context, animation, secondaryAnimation, child) {
+              return FadeTransition(opacity: animation, child: child);
+            },
+          );
+        },
+      ),
+      GoRoute(
         path: '/media/:id',
         name: 'media-detail',
         pageBuilder: (context, state) {
           final mediaId = state.pathParameters['id']!;
-          final memory = state.extra as KiokuMemory?;
+          final memory = state.extra as DiaryEntry?;
           final child = (memory?.isVideo == true)
               ? VideoPlayerScreen(mediaId: mediaId, memory: memory)
               : PhotoViewerScreen(mediaId: mediaId, memory: memory);

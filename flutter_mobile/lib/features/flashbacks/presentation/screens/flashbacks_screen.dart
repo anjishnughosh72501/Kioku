@@ -7,11 +7,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:go_router/go_router.dart';
 
-import 'package:flutter_mobile/core/models/memory.dart';
+import 'package:flutter_mobile/core/models/diary_entry.dart';
 import 'package:flutter_mobile/core/providers.dart';
 import 'package:flutter_mobile/core/theme/index.dart';
 import 'package:flutter_mobile/shared/widgets/clay_card.dart';
-import 'package:flutter_mobile/shared/widgets/drive_thumb.dart';
+import 'package:flutter_mobile/shared/widgets/diary_thumb.dart';
 
 class FlashbacksScreen extends ConsumerStatefulWidget {
   const FlashbacksScreen({super.key});
@@ -307,7 +307,7 @@ class _FlashbacksScreenState extends ConsumerState<FlashbacksScreen> {
   }
 
   Widget _buildFlashbackCard(
-    KiokuMemory item,
+    DiaryEntry item,
     AppColors colors,
     TextTheme typography,
   ) {
@@ -324,14 +324,14 @@ class _FlashbacksScreenState extends ConsumerState<FlashbacksScreen> {
               aspectRatio: 4 / 5,
               child: ClipRRect(
                 borderRadius: BorderRadius.vertical(top: Radius.circular(AppTheme.radiusCard)),
-                child: DriveThumb(memory: item),
+                child: DiaryThumb(entry: item),
               ),
             ),
             const SizedBox(height: 8),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
               child: Text(
-                item.caption ?? 'Memory',
+                item.caption ?? (item.hasStory ? item.story!.split('\n').first : 'Memory'),
                 style: typography.bodyMedium?.copyWith(fontSize: 12, color: colors.ink),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,

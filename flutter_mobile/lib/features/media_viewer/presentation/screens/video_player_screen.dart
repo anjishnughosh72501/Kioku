@@ -1,6 +1,4 @@
-/// VideoPlayerScreen — full-screen video player streaming straight from the
-/// signed-in user's Drive using an authorized `alt=media` request with the
-/// bearer token in the header.
+/// VideoPlayerScreen — full-screen video player for private diary videos
 library;
 
 import 'dart:io';
@@ -10,23 +8,21 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:video_player/video_player.dart';
 import 'package:chewie/chewie.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:path_provider/path_provider.dart';
 
-import 'package:flutter_mobile/core/crypto/crypto_core.dart';
-import 'package:flutter_mobile/core/crypto/encrypted_envelope.dart';
-import 'package:flutter_mobile/core/crypto/key_store.dart';
-import 'package:flutter_mobile/core/models/memory.dart';
+import 'package:flutter_mobile/core/models/diary_entry.dart';
+import 'package:flutter_mobile/core/models/entry_details.dart';
 import 'package:flutter_mobile/core/providers.dart';
-import 'package:flutter_mobile/core/storage/local_storage_service.dart';
 import 'package:flutter_mobile/core/theme/index.dart';
 import 'package:flutter_mobile/core/utils/secure_delete.dart';
-import 'package:flutter_mobile/features/feed/data/encrypted_memory_repository.dart';
-import 'package:path_provider/path_provider.dart';
+import 'package:flutter_mobile/features/media_viewer/presentation/widgets/edit_details_sheet.dart';
 
 class VideoPlayerScreen extends ConsumerStatefulWidget {
   const VideoPlayerScreen({super.key, required this.mediaId, this.memory});
 
   final String mediaId;
-  final KiokuMemory? memory;
+  final DiaryEntry? memory;
 
   static Future<void> sweepStaleTempVideos([Directory? targetDir]) async {
     try {
@@ -51,12 +47,14 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   VideoPlayerController? _videoController;
   ChewieController? _chewieController;
   File? _decryptedTempFile;
+  DiaryEntry? _entry;
   bool _initialized = false;
   String? _error;
 
   @override
   void initState() {
     super.initState();
+    _entry = widget.memory;
     VideoPlayerScreen.sweepStaleTempVideos();
     _initializePlayer();
   }
@@ -70,75 +68,15 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     _decryptedTempFile = null;
   }
 
-  Future<File> _streamDecryptToTempFile(
-    EncryptedMemoryRepository repo,
-    String mediaId,
-    String albumId,
-  ) async {
-    final tempDir = await getTemporaryDirectory();
-    final tempFile = File(
-      '${tempDir.path}/dec_${mediaId.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_')}.mp4',
-    );
-
-    await CryptoCore.instance.init();
-    final blob = await repo.provider.getBlob(mediaId, containerId: albumId);
-    final envelope = EncryptedEnvelope.fromBlob(blob, objectId: mediaId);
-
-    final collectionKey = await KeyStore.instance.getOrCreateCollectionKey(albumId);
-    final fileKey = CryptoCore.instance.unwrapKey(
-      envelope.wrappedFileKey,
-      envelope.fileKeyNonce,
-      collectionKey,
-    );
-
-    final decStream = CryptoCore.instance.decryptStream(
-      Stream.fromIterable(envelope.cipherChunks),
-      fileKey,
-    );
-
-    final sink = tempFile.openWrite();
-    await sink.addStream(decStream);
-    await sink.flush();
-    await sink.close();
-
-    return tempFile;
-  }
-
   Future<void> _initializePlayer() async {
     try {
-      final mem = widget.memory;
-      final VideoPlayerController controller;
-      final activeAlbum = mem?.albumId ?? ref.read(activeAlbumProvider) ?? '';
+      final repo = ref.read(entryRepositoryProvider);
+      final tempFile = await repo.decryptVideoToTemp(widget.mediaId);
+      _decryptedTempFile = tempFile;
 
-      final isEncrypted = (mem?.localPath != null && mem!.localPath!.endsWith('.enc')) ||
-          (mem?.id != null && mem!.id.endsWith('.enc')) ||
-          widget.mediaId.endsWith('.enc');
+      _entry ??= await repo.getEntry(widget.mediaId);
 
-      if (isEncrypted && activeAlbum.isNotEmpty) {
-        final repo = ref.read(encryptedMemoryRepositoryProvider);
-        final tempFile = await _streamDecryptToTempFile(repo, widget.mediaId, activeAlbum);
-        _decryptedTempFile = tempFile;
-        controller = VideoPlayerController.file(tempFile);
-      } else if (mem != null && mem.localPath != null && mem.localPath!.isNotEmpty) {
-        controller = VideoPlayerController.file(File(mem.localPath!));
-      } else if (LocalStorageService.instance.isLocalMemory(widget.mediaId)) {
-        final path = LocalStorageService.instance.getLocalPath(widget.mediaId);
-        if (path != null && File(path).existsSync()) {
-          if (path.endsWith('.enc') && activeAlbum.isNotEmpty) {
-            final repo = ref.read(encryptedMemoryRepositoryProvider);
-            final tempFile = await _streamDecryptToTempFile(repo, widget.mediaId, activeAlbum);
-            _decryptedTempFile = tempFile;
-            controller = VideoPlayerController.file(tempFile);
-          } else {
-            controller = VideoPlayerController.file(File(path));
-          }
-        } else {
-          throw Exception('Local video file not found');
-        }
-      } else {
-        throw Exception('Video not found on device');
-      }
-
+      final controller = VideoPlayerController.file(tempFile);
       _videoController = controller;
       await controller.initialize();
 
@@ -185,6 +123,136 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     super.dispose();
   }
 
+  void _showMoreMenu(BuildContext context) {
+    final colors = context.kiokuColors;
+    final typography = Theme.of(context).textTheme;
+
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: colors.surfaceContainer,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppTheme.radiusCard)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 36,
+              height: 4,
+              margin: const EdgeInsets.symmetric(vertical: 8),
+              decoration: BoxDecoration(
+                color: colors.divider,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            ListTile(
+              leading: Icon(Icons.edit_note, color: colors.ink),
+              title: Text('Edit Details', style: typography.bodyMedium?.copyWith(color: colors.ink)),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _editDetails(context);
+              },
+            ),
+            ListTile(
+              leading: Icon(Icons.share_outlined, color: colors.ink),
+              title: Text('Share', style: typography.bodyMedium?.copyWith(color: colors.ink)),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                final text = _entry?.caption ?? 'Kioku video';
+                Share.share(text);
+              },
+            ),
+            ListTile(
+              leading: Icon(Icons.delete_outline, color: colors.danger),
+              title: Text('Delete Video', style: typography.bodyMedium?.copyWith(color: colors.danger)),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _confirmDeleteAndPop();
+              },
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _editDetails(BuildContext context) async {
+    final entry = _entry;
+    final initialDetails = EntryDetails(
+      date: entry?.effectiveDate,
+      caption: entry?.caption,
+      story: entry?.story,
+    );
+
+    final updated = await EditDetailsSheet.show(
+      context,
+      entryId: widget.mediaId,
+      initialDetails: initialDetails,
+    );
+
+    if (!mounted) return;
+    if (updated != null) {
+      setState(() {
+        if (_entry != null) {
+          _entry = _entry!.copyWith(
+            diaryDate: updated.diaryDateString,
+            caption: updated.caption,
+            story: updated.story,
+            needsDetails: false,
+          );
+        }
+      });
+      ScaffoldMessenger.of(this.context).showSnackBar(
+        const SnackBar(content: Text('Details saved')),
+      );
+    }
+  }
+
+  Future<void> _confirmDeleteAndPop() async {
+    final colors = context.kiokuColors;
+    final typography = Theme.of(context).textTheme;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        backgroundColor: colors.surfaceContainer,
+        title: Text('Delete video?', style: typography.headlineSmall?.copyWith(color: colors.ink)),
+        content: Text(
+          'This will permanently delete this video entry and all its details.',
+          style: typography.bodyMedium?.copyWith(color: colors.inkMuted),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
+            child: Text('Cancel', style: typography.bodyMedium?.copyWith(color: colors.inkMuted)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
+            child: Text('Delete', style: typography.bodyMedium?.copyWith(color: colors.danger, fontWeight: FontWeight.w600)),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true && mounted) {
+      try {
+        await ref.read(entryRepositoryProvider).deleteEntry(widget.mediaId);
+        if (!mounted) return;
+        context.pop();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Video deleted')),
+        );
+      } catch (e) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to delete: $e'), backgroundColor: colors.danger),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.kiokuColors;
@@ -200,10 +268,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                 children: [
                   const Icon(Icons.videocam_off_outlined, size: 56, color: Colors.white38),
                   const SizedBox(height: 12),
-                  Text(
-                    _error!,
-                    style: const TextStyle(color: Colors.white70),
-                  ),
+                  Text(_error!, style: const TextStyle(color: Colors.white70)),
                   const SizedBox(height: 16),
                   ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(
@@ -233,13 +298,27 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
             ),
           SafeArea(
             child: Align(
-              alignment: Alignment.topRight,
+              alignment: Alignment.topCenter,
               child: Padding(
-                padding: const EdgeInsets.all(AppTheme.spacingSm),
-                child: IconButton(
-                  icon: const Icon(Icons.close, color: Colors.white, size: 28),
-                  tooltip: 'Close video',
-                  onPressed: () => context.pop(),
+                padding: const EdgeInsets.symmetric(horizontal: AppTheme.spacingSm, vertical: 4),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    IconButton(
+                      icon: const Icon(Icons.arrow_back, color: Colors.white, size: 28),
+                      tooltip: 'Back',
+                      onPressed: () => context.pop(),
+                    ),
+                    Row(
+                      children: [
+                        IconButton(
+                          icon: const Icon(Icons.more_vert_rounded, color: Colors.white, size: 26),
+                          tooltip: 'Options',
+                          onPressed: () => _showMoreMenu(context),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
               ),
             ),

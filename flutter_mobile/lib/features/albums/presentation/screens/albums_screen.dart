@@ -8,6 +8,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:flutter_mobile/core/models/memory.dart';
 import 'package:flutter_mobile/core/providers.dart';
 import 'package:flutter_mobile/core/theme/index.dart';
+import 'package:flutter_mobile/features/albums/presentation/screens/fill_in_details_screen.dart';
 import 'package:flutter_mobile/shared/design_system/index.dart';
 import 'package:flutter_mobile/shared/widgets/clay_card.dart';
 import 'package:flutter_mobile/shared/widgets/create_album_dialog.dart';
@@ -105,6 +106,7 @@ class AlbumsScreen extends ConsumerWidget {
     final typography = Theme.of(context).textTheme;
     final albumsAsync = ref.watch(albumsProvider);
     final albums = albumsAsync.value ?? <Album>[];
+    final needsDetailsCount = ref.watch(needsDetailsCountProvider(null)).valueOrNull ?? 0;
 
     return Scaffold(
       backgroundColor: colors.background,
@@ -141,11 +143,61 @@ class AlbumsScreen extends ConsumerWidget {
           onRefresh: () async {
             await ref.read(albumsProvider.notifier).refresh();
           },
-          child: albumsAsync.isLoading && albums.isEmpty
-              ? Center(child: CircularProgressIndicator(color: colors.primary))
-              : albums.isEmpty
-                  ? _buildEmptyState(context, colors, typography)
-                  : _buildAlbumGrid(context, ref, albums, colors, typography),
+          child: Column(
+            children: [
+              if (needsDetailsCount > 0)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(AppTheme.spacingMd, 4, AppTheme.spacingMd, 4),
+                  child: InkWell(
+                    onTap: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => const FillInDetailsScreen()),
+                      );
+                    },
+                    borderRadius: BorderRadius.circular(AppTheme.radiusPill),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: colors.primary.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(AppTheme.radiusPill),
+                        border: Border.all(color: colors.primary.withValues(alpha: 0.3)),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(Icons.edit_note, color: colors.primaryDark, size: 20),
+                          const SizedBox(width: 8),
+                          Text(
+                            '$needsDetailsCount ${needsDetailsCount == 1 ? "entry needs" : "entries need"} details',
+                            style: typography.bodyMedium?.copyWith(
+                              color: colors.primaryDark,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 13,
+                            ),
+                          ),
+                          const Spacer(),
+                          Text(
+                            'Fill in',
+                            style: typography.bodySmall?.copyWith(
+                              color: colors.primaryDark,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Icon(Icons.chevron_right, color: colors.primaryDark, size: 18),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              Expanded(
+                child: albumsAsync.isLoading && albums.isEmpty
+                    ? Center(child: CircularProgressIndicator(color: colors.primary))
+                    : albums.isEmpty
+                        ? _buildEmptyState(context, colors, typography)
+                        : _buildAlbumGrid(context, ref, albums, colors, typography),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -203,9 +255,12 @@ class AlbumsScreen extends ConsumerWidget {
     TextTheme typography,
   ) {
     final albumTint = colors.withAlbumTint(album.id);
-    final hasThumb = album.thumbnailPath != null &&
+    final coverAsync = ref.watch(albumCoverProvider(album.id));
+    final coverBytes = coverAsync.valueOrNull;
+    final hasFileThumb = album.thumbnailPath != null &&
         album.thumbnailPath!.isNotEmpty &&
         File(album.thumbnailPath!).existsSync();
+    final hasThumb = coverBytes != null || hasFileThumb;
 
     return ClayCard(
       variant: ClayVariant.defaultCard,
@@ -228,7 +283,12 @@ class AlbumsScreen extends ConsumerWidget {
                   fit: StackFit.expand,
                   children: [
                     // Background Image or tinted stylized paper background
-                    if (hasThumb)
+                    if (coverBytes != null)
+                      Image.memory(
+                        coverBytes,
+                        fit: BoxFit.cover,
+                      )
+                    else if (hasFileThumb)
                       Image.file(
                         File(album.thumbnailPath!),
                         fit: BoxFit.cover,
@@ -254,7 +314,7 @@ class AlbumsScreen extends ConsumerWidget {
                       ),
                     ),
 
-                    // Centered morphing text and storage badge
+                    // Centered morphing text and local indicator badge
                     Center(
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 8.0),
@@ -290,7 +350,7 @@ class AlbumsScreen extends ConsumerWidget {
                             ),
                             const SizedBox(height: 8),
 
-                            // Storage and memories indicator badge
+                            // Local encrypted album indicator badge
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                               decoration: BoxDecoration(
@@ -301,20 +361,18 @@ class AlbumsScreen extends ConsumerWidget {
                                   width: 0.8,
                                 ),
                               ),
-                              child: Row(
+                              child: const Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   Icon(
-                                    album.storageType.toLowerCase() == 'google'
-                                        ? Icons.cloud_outlined
-                                        : Icons.folder_outlined,
+                                    Icons.lock_outline_rounded,
                                     size: 11,
                                     color: Colors.white70,
                                   ),
-                                  const SizedBox(width: 4),
+                                  SizedBox(width: 4),
                                   Text(
-                                    album.storageType.toUpperCase(),
-                                    style: const TextStyle(
+                                    'LOCAL',
+                                    style: TextStyle(
                                       fontSize: 9.5,
                                       fontWeight: FontWeight.w600,
                                       letterSpacing: 0.8,

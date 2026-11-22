@@ -12,6 +12,7 @@ abstract interface class EntryRepository {
   Future<void> renameAlbum(String id, String name);
   Future<void> deleteAlbum(String id);
   Future<void> setCover(String albumId, File? image);
+  Future<Uint8List?> albumCoverBytes(String albumId);
 
   Stream<List<DiaryEntry>> watchEntries({String? albumId, int limit = 40, EntryCursor? after});
   Future<DiaryEntry?> getEntry(String id);
@@ -25,6 +26,7 @@ abstract interface class EntryRepository {
   Future<void> updateDetails(String id, EntryDetails details); // also clears needs_details
   Future<void> markDetailsDone(String id);
   Stream<int> watchNeedsDetailsCount({String? albumId});
+  Stream<List<DiaryEntry>> watchNeedsDetailsEntries({String? albumId});
   Future<void> deleteEntry(String id);
 
   Future<Uint8List?> thumbnailBytes(String id);

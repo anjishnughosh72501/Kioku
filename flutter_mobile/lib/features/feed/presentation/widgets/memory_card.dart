@@ -1,15 +1,17 @@
+/// MemoryCard — Renders a diary entry in the feed or album view
+library;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:share_plus/share_plus.dart';
 
-import 'package:flutter_mobile/core/models/memory.dart';
+import 'package:flutter_mobile/core/models/diary_entry.dart';
 import 'package:flutter_mobile/core/providers.dart';
 import 'package:flutter_mobile/core/theme/index.dart';
 import 'package:flutter_mobile/shared/widgets/clay_card.dart';
-import 'package:flutter_mobile/shared/widgets/drive_thumb.dart';
+import 'package:flutter_mobile/shared/widgets/diary_thumb.dart';
 import 'package:flutter_mobile/shared/design_system/encrypted_badge.dart';
-
 
 class MemoryCard extends ConsumerWidget {
   const MemoryCard({
@@ -20,7 +22,7 @@ class MemoryCard extends ConsumerWidget {
     this.albumName,
   });
 
-  final KiokuMemory item;
+  final DiaryEntry item;
   final AppColors colors;
   final TextTheme typography;
   final String? albumName;
@@ -47,18 +49,16 @@ class MemoryCard extends ConsumerWidget {
             ),
             ListTile(
               leading: Icon(Icons.share_outlined, color: colors.ink),
-              title: Text('Share memory', style: typography.bodyMedium?.copyWith(color: colors.ink)),
+              title: Text('Share headline', style: typography.bodyMedium?.copyWith(color: colors.ink)),
               onTap: () {
                 Navigator.of(ctx).pop();
-                final text = item.caption != null && item.caption!.isNotEmpty
-                    ? '${item.caption!} (${item.postmarkDate})'
-                    : 'A memory from ${item.postmarkDate}';
+                final text = item.caption ?? (item.hasStory ? item.story!.split('\n').first : 'Diary entry');
                 Share.share(text);
               },
             ),
             ListTile(
               leading: Icon(Icons.delete_outline, color: colors.danger),
-              title: Text('Delete memory', style: typography.bodyMedium?.copyWith(color: colors.danger)),
+              title: Text('Delete entry', style: typography.bodyMedium?.copyWith(color: colors.danger)),
               onTap: () {
                 Navigator.of(ctx).pop();
                 _confirmDelete(context, ref);
@@ -77,11 +77,11 @@ class MemoryCard extends ConsumerWidget {
       builder: (ctx) => AlertDialog(
         backgroundColor: colors.surfaceContainer,
         title: Text(
-          'Delete this memory?',
+          'Delete this entry?',
           style: typography.headlineSmall?.copyWith(color: colors.ink),
         ),
         content: Text(
-          'This will permanently remove it from your album. This action cannot be undone.',
+          'This will permanently remove the entry, its photo/video, and encrypted files. This action cannot be undone.',
           style: typography.bodyMedium?.copyWith(color: colors.inkMuted),
         ),
         actions: [
@@ -98,16 +98,16 @@ class MemoryCard extends ConsumerWidget {
     ).then((confirmed) async {
       if (confirmed == true) {
         try {
-          await ref.read(memoriesProvider.notifier).delete(item.id);
+          await ref.read(entryRepositoryProvider).deleteEntry(item.id);
           if (context.mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Memory deleted')),
+              const SnackBar(content: Text('Entry deleted')),
             );
           }
         } catch (e) {
           if (context.mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text('Failed to delete memory: $e'), backgroundColor: colors.danger),
+              SnackBar(content: Text('Failed to delete entry: $e'), backgroundColor: colors.danger),
             );
           }
         }
@@ -118,9 +118,23 @@ class MemoryCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final albums = ref.watch(albumsProvider).valueOrNull ?? [];
-    final activeAlbumId = ref.watch(activeAlbumProvider);
-    final currentAlbum = albums.where((a) => a.id == (item.albumId ?? activeAlbumId)).firstOrNull;
-    final displayAlbum = albumName ?? item.albumName ?? currentAlbum?.title ?? 'Album';
+    final currentAlbum = albums.where((a) => a.id == item.albumId).firstOrNull;
+    final displayAlbum = albumName ?? currentAlbum?.title ?? 'Album';
+
+    // Headline: caption, or first line of story if no caption
+    String? headline;
+    if (item.caption != null && item.caption!.trim().isNotEmpty) {
+      headline = item.caption!.trim();
+    } else if (item.story != null && item.story!.trim().isNotEmpty) {
+      headline = item.story!.trim().split('\n').first;
+    }
+
+    // Effective date formatted
+    String dateLabel = 'No date';
+    if (!item.isUndated) {
+      final effDate = item.effectiveDate;
+      dateLabel = '${effDate.year}-${effDate.month.toString().padLeft(2, '0')}-${effDate.day.toString().padLeft(2, '0')}';
+    }
 
     return ClayCard(
       variant: ClayVariant.defaultCard,
@@ -135,10 +149,10 @@ class MemoryCard extends ConsumerWidget {
             child: ClipRRect(
               borderRadius: BorderRadius.vertical(top: Radius.circular(AppTheme.radiusCard)),
               child: Hero(
-                tag: 'memory_media_${item.id}',
-                child: DriveThumb(
+                tag: 'diary_media_${item.id}',
+                child: DiaryThumb(
                   key: ValueKey('thumb_${item.id}'),
-                  memory: item,
+                  entry: item,
                 ),
               ),
             ),
@@ -164,7 +178,7 @@ class MemoryCard extends ConsumerWidget {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.photo_library_outlined, size: 12, color: colors.primary),
+                          Icon(Icons.folder_outlined, size: 12, color: colors.primary),
                           const SizedBox(width: 4),
                           ConstrainedBox(
                             constraints: const BoxConstraints(maxWidth: 160),
@@ -185,20 +199,24 @@ class MemoryCard extends ConsumerWidget {
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
+                        if (item.hasStory) ...[
+                          Icon(Icons.notes, size: 14, color: colors.primaryDark),
+                          const SizedBox(width: 6),
+                        ],
                         const EncryptedBadge(variant: EncryptedBadgeVariant.compact),
                         const SizedBox(width: 8),
                         Text(
-                          item.postmarkDate,
+                          dateLabel,
                           style: typography.bodySmall?.copyWith(color: colors.inkMuted, fontSize: 11),
                         ),
                       ],
                     ),
                   ],
                 ),
-                if (item.caption != null && item.caption!.isNotEmpty) ...[
+                if (headline != null && headline.isNotEmpty) ...[
                   const SizedBox(height: 8),
                   Text(
-                    item.caption!,
+                    headline,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: typography.headlineSmall?.copyWith(fontSize: 15, color: colors.ink),

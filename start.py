@@ -47,7 +47,7 @@ ANDROID_SDK = (
 )
 ADB = shutil.which("adb") or os.path.join(ANDROID_SDK, "platform-tools", "adb.exe" if os.name == "nt" else "adb")
 EMULATOR = shutil.which("emulator") or os.path.join(ANDROID_SDK, "emulator", "emulator.exe" if os.name == "nt" else "emulator")
-DEFAULT_AVD_NAME = "Pixel_7_API_35"
+DEFAULT_AVD_NAME = "Pixel_7_API_34"
 FLUTTER_APP_PACKAGE = "com.kioku.app"
 FLUTTER_APP_ACTIVITY = "com.kioku.app.MainActivity"
 FLUTTER = "flutter"
@@ -416,8 +416,14 @@ def run_tests():
 
     safe_print("\n--- 2. Flutter Static Analysis ---")
     flutter_analyze_cmd = f'"{FLUTTER}" analyze --no-fatal-infos' if os.name == "nt" else f"{FLUTTER} analyze --no-fatal-infos"
-    ok, _ = run_streaming(flutter_analyze_cmd, timeout=300, cwd=FLUTTER_DIR)
+    ok, stdout, stderr = run_command(flutter_analyze_cmd, timeout=180, cwd=FLUTTER_DIR)
+    if stdout:
+        for line in stdout.splitlines():
+            safe_print(f"    {line}")
     if not ok:
+        if stderr:
+            for line in stderr.splitlines():
+                safe_print(f"    {line}")
         safe_print("Flutter static analysis failed!")
         return False
 
@@ -544,9 +550,7 @@ def main():
                 chosen_avd = args.avd or (DEFAULT_AVD_NAME if DEFAULT_AVD_NAME in available_avds else (available_avds[0] if available_avds else DEFAULT_AVD_NAME))
                 if os.path.exists(EMULATOR) and available_avds:
                     safe_print(f"  Launching emulator '{chosen_avd}'...")
-                    emulator_cmd = [EMULATOR, "-avd", chosen_avd, "-gpu", "auto"]
-                    if args.cold_boot:
-                        emulator_cmd.append("-no-snapshot-load")
+                    emulator_cmd = [EMULATOR, "-avd", chosen_avd, "-gpu", "auto", "-no-snapshot-load"]
                     subprocess.Popen(emulator_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                     target_device = wait_for_device(timeout=120)
                     connected_devices = get_connected_devices()

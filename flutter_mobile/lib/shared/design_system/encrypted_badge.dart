@@ -65,31 +65,16 @@ class _EncryptedBadgeState extends State<EncryptedBadge>
     switch (widget.variant) {
       case EncryptedBadgeVariant.compact:
         content = Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          padding: const EdgeInsets.all(5),
           decoration: BoxDecoration(
             color: colors.primary.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(AppTheme.radiusPill),
+            shape: BoxShape.circle,
             border: Border.all(
               color: colors.primary.withValues(alpha: 0.3),
               width: 0.5,
             ),
           ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.lock_rounded, size: 11, color: colors.primary),
-              const SizedBox(width: 4),
-              Text(
-                'E2EE',
-                style: typography.labelSmall?.copyWith(
-                  color: colors.primary,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 10,
-                  letterSpacing: 0.4,
-                ),
-              ),
-            ],
-          ),
+          child: Icon(Icons.lock_rounded, size: 12, color: colors.primary),
         );
         break;
 
@@ -170,7 +155,7 @@ class _EncryptedBadgeState extends State<EncryptedBadge>
                     ),
                   ),
                   Text(
-                    'Only you and your circle hold the keys',
+                    'Encrypted locally on your device',
                     style: typography.bodySmall?.copyWith(
                       color: colors.inkMuted,
                       fontSize: 10,

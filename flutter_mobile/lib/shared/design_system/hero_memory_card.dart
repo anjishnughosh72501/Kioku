@@ -4,11 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:share_plus/share_plus.dart';
 
-import 'package:flutter_mobile/core/models/memory.dart';
+import 'package:flutter_mobile/core/models/diary_entry.dart';
 import 'package:flutter_mobile/core/providers.dart';
 import 'package:flutter_mobile/core/theme/index.dart';
 import 'package:flutter_mobile/shared/design_system/encrypted_badge.dart';
-import 'package:flutter_mobile/shared/widgets/drive_thumb.dart';
+import 'package:flutter_mobile/shared/widgets/diary_thumb.dart';
 
 class HeroMemoryCard extends ConsumerWidget {
   const HeroMemoryCard({
@@ -18,9 +18,16 @@ class HeroMemoryCard extends ConsumerWidget {
     this.albumName,
   });
 
-  final KiokuMemory item;
+  final DiaryEntry item;
   final String badgeLabel;
   final String? albumName;
+
+  String get _postmarkDate {
+    return item.diaryDate ??
+        (item.capturedAt != null
+            ? item.capturedAt!.toIso8601String().substring(0, 10)
+            : item.addedAt.toIso8601String().substring(0, 10));
+  }
 
   void _showContextMenu(BuildContext context, WidgetRef ref, AppColors colors) {
     HapticFeedback.mediumImpact();
@@ -56,8 +63,8 @@ class HeroMemoryCard extends ConsumerWidget {
               onTap: () {
                 Navigator.of(ctx).pop();
                 final text = item.caption != null && item.caption!.isNotEmpty
-                    ? '${item.caption!} (${item.postmarkDate})'
-                    : 'A memory from ${item.postmarkDate}';
+                    ? '${item.caption!} ($_postmarkDate)'
+                    : 'A memory from $_postmarkDate';
                 Share.share(text);
               },
             ),
@@ -117,7 +124,7 @@ class HeroMemoryCard extends ConsumerWidget {
     ).then((confirmed) async {
       if (confirmed == true) {
         try {
-          await ref.read(memoriesProvider.notifier).delete(item.id);
+          await ref.read(entryRepositoryProvider).deleteEntry(item.id);
           if (context.mounted) {
             ScaffoldMessenger.of(
               context,
@@ -143,28 +150,16 @@ class HeroMemoryCard extends ConsumerWidget {
     final typography = Theme.of(context).textTheme;
 
     final albums = ref.watch(albumsProvider).valueOrNull ?? [];
-    final activeAlbumId = ref.watch(activeAlbumProvider);
-    final currentAlbum = albums
-        .where((a) => a.id == (item.albumId ?? activeAlbumId))
-        .firstOrNull;
-    final displayAlbum =
-        albumName ?? item.albumName ?? currentAlbum?.title ?? 'Album';
+    final matchingAlbum = albums.where((a) => a.id == item.albumId).firstOrNull;
+    final displayAlbum = albumName ?? matchingAlbum?.title ?? 'Kioku';
 
     return GestureDetector(
-      onTap: () {
-        HapticFeedback.selectionClick();
-        context.push('/media/${item.id}', extra: item);
-      },
+      onTap: () => context.push('/media/${item.id}', extra: item),
       onLongPress: () => _showContextMenu(context, ref, colors),
       child: Container(
-        margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        height: 380,
+        height: 420,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(AppTheme.radiusCard),
-          border: Border.all(
-            color: colors.divider.withValues(alpha: 0.8),
-            width: 1,
-          ),
           boxShadow: [
             BoxShadow(
               color: colors.shadow.withValues(alpha: 0.18),
@@ -181,9 +176,9 @@ class HeroMemoryCard extends ConsumerWidget {
               // Hero Photo
               Hero(
                 tag: 'memory_media_${item.id}',
-                child: DriveThumb(
+                child: DiaryThumb(
                   key: ValueKey('hero_thumb_${item.id}'),
-                  memory: item,
+                  entry: item,
                 ),
               ),
 
@@ -284,56 +279,65 @@ class HeroMemoryCard extends ConsumerWidget {
                                 constraints: const BoxConstraints(
                                   maxWidth: 140,
                                 ),
-                                child: Text(
-                                  displayAlbum,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                  ),
+                              child: Text(
+                                displayAlbum,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          item.postmarkDate,
-                          style: TextStyle(
-                            color: Colors.white.withValues(alpha: 0.8),
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-
-                    // Caption or placeholder
-                    if (item.caption != null &&
-                        item.caption!.trim().isNotEmpty) ...[
-                      Text(
-                        item.caption!,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: typography.titleLarge?.copyWith(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: -0.2,
+                            ),
+                          ],
                         ),
                       ),
-                      const SizedBox(height: 6),
+                      const SizedBox(width: 8),
+                      Text(
+                        _postmarkDate,
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.8),
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
                     ],
+                  ),
+                  const SizedBox(height: 10),
 
+                  // Caption or Story preview
+                  if (item.caption != null && item.caption!.isNotEmpty) ...[
+                    Text(
+                      item.caption!,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: typography.titleLarge?.copyWith(
+                        color: Colors.white,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.2,
+                      ),
+                    ),
+                  ] else if (item.hasStory) ...[
+                    Text(
+                      item.story!.split('\n').first,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: typography.bodyMedium?.copyWith(
+                        color: Colors.white,
+                        fontSize: 14,
+                        fontStyle: FontStyle.italic,
+                      ),
+                    ),
                   ],
-                ),
+                ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
-    );
+    ),
+  );
   }
 }

@@ -178,6 +178,35 @@ class EntryRepositoryImpl implements EntryRepository {
     await update.write(AlbumsCompanion(coverPath: Value(relPath)));
   }
 
+  @override
+  Future<Uint8List?> albumCoverBytes(String albumId) async {
+    final album = await (_db.select(_db.albums)..where((tbl) => tbl.id.equals(albumId))).getSingleOrNull();
+    if (album?.coverPath == null) return null;
+    final kiokuDir = await _getKiokuDir();
+    final coverFile = File(p.join(kiokuDir.path, album!.coverPath!));
+    if (!await coverFile.exists()) {
+      final direct = File(album.coverPath!);
+      if (await direct.exists()) {
+        return await direct.readAsBytes();
+      }
+      return null;
+    }
+
+    try {
+      final vaultKey = await _keyStore.getVaultKey();
+      return await EncryptedEnvelopeV2.decryptToMemory(
+        sourceFile: coverFile,
+        vaultKey: vaultKey,
+      );
+    } catch (_) {
+      try {
+        return await coverFile.readAsBytes();
+      } catch (_) {
+        return null;
+      }
+    }
+  }
+
   // ===== Entry Methods =====
 
   @override
@@ -467,6 +496,20 @@ class EntryRepositoryImpl implements EntryRepository {
       query.where(_db.entries.albumId.equals(albumId));
     }
     return query.watchSingle().map((row) => row.read(countCol) ?? 0);
+  }
+
+  @override
+  Stream<List<DiaryEntry>> watchNeedsDetailsEntries({String? albumId}) {
+    final query = _db.select(_db.entries)
+      ..where((tbl) => tbl.needsDetails.equals(1))
+      ..orderBy([(tbl) => OrderingTerm.asc(tbl.addedAt)]);
+    if (albumId != null) {
+      query.where((tbl) => tbl.albumId.equals(albumId));
+    }
+    return query.watch().asyncMap((rows) async {
+      final vaultKey = await _keyStore.getVaultKey();
+      return rows.map((r) => _mapEntryDataToDiaryEntry(r, vaultKey)).toList();
+    });
   }
 
   @override

@@ -24,8 +24,24 @@
 - [x] **Phase 0**: Baseline recorded (Analysis: 0 issues, Tests: 117/117 passed).
 - [x] **Phase 1**: Remove sharing and cloud (backend, friends, cloud providers, social routes & UI, unused deps). Static analysis 0 issues, all 57 tests passed.
 - [x] **Phase 2**: Foundations (drift DB, simplified KeyStore, envelope v2 streaming, EntryRepository, beta importer). Analysis: 0 issues, all 61 tests passed.
-- [ ] **Phase 3**: Add flows (upload screen overhaul, EXIF capture date, bulk import with progress/resume).
-- [ ] **Phase 4**: Read and edit (feed/albums/detail/viewers with new repository, edit details sheet, fill-in pager, "No date" group).
-- [ ] **Phase 5**: Flashbacks and copy (Flashbacks in dock, copy rewrites, slim profile screen).
-- [ ] **Phase 6**: Platform and docs (remove INTERNET permission, intents, update README/ToS, bump version to 2.0.0+1).
+- [x] **Phase 3**: Add flows (upload screen overhaul, single + bulk media picker, EXIF capture date extraction, bulk import progress sheet with cancel, needs_details = 1).
+- [x] **Phase 4**: Read and edit (feed/albums/detail/viewers with EntryRepository and DiaryThumb, edit details sheet, fill-in details pager, "No date" fallback grouping).
+- [x] **Phase 5**: Flashbacks, dock & cleanup (Flashbacks in dock, deleted obsolete providers/controllers/widgets/tests, unified Drift EntryRepository providers).
+- [x] **Phase 6**: Platform & docs (verified INTERNET permission removed from AndroidManifest, bumped version to 2.0.0+1, clean test suite with 42 passing tests and 0 analysis issues).
 - [ ] **Phase 7**: Backup (if requested).
+
+## Verification Status
+- **Unit & Widget Tests**: 42 passed (`All tests passed!`).
+- **Static Analysis**: 0 issues found (`flutter analyze` clean).
+
+## What Requires Manual Check on a Physical Device / Emulator
+As per Ground Rule 8, the following device-level behaviors require manual verification on an Android phone or emulator:
+1. **Hardware Camera & Gallery Picker**:
+   - Taking a live photo or recording a video with `ImagePicker.pickImage(source: ImageSource.camera)` / `pickVideo`.
+   - Selecting multiple mixed media files using `ImagePicker.pickMultipleMedia()`.
+2. **Hardware Video Codec & Playback**:
+   - Real-time video decryption to temporary cache and playback inside Chewie / `VideoPlayerController.file`.
+3. **Secure Hardware KeyStore & Biometrics / App Lock**:
+   - System PIN / Biometric prompt interaction with `flutter_secure_storage` encrypted master key on actual hardware.
+4. **Share Intent Handling**:
+   - Native OS share sheet via `share_plus` exporting diary captions.

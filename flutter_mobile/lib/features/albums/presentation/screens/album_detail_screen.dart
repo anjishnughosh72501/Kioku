@@ -1,4 +1,4 @@
-/// AlbumDetailScreen — Displays the memories for a specific album in a 2x2 grid.
+/// AlbumDetailScreen — Displays the entries for a specific album in a 2x2 grid.
 library;
 
 import 'dart:io';
@@ -7,10 +7,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
-import 'package:flutter_mobile/core/models/memory.dart';
+import 'package:flutter_mobile/core/models/album.dart';
 import 'package:flutter_mobile/core/providers.dart';
 import 'package:flutter_mobile/core/theme/index.dart';
-import 'package:flutter_mobile/shared/widgets/drive_thumb.dart';
+import 'package:flutter_mobile/features/albums/presentation/screens/fill_in_details_screen.dart';
+import 'package:flutter_mobile/shared/widgets/diary_thumb.dart';
 import 'package:flutter_mobile/shared/design_system/index.dart';
 
 class AlbumDetailScreen extends ConsumerStatefulWidget {
@@ -32,12 +33,9 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
     BuildContext context,
     WidgetRef ref,
     Album album,
+    bool hasCover,
   ) async {
-    final hasThumb = album.thumbnailPath != null &&
-        album.thumbnailPath!.isNotEmpty &&
-        File(album.thumbnailPath!).existsSync();
-
-    if (hasThumb) {
+    if (hasCover) {
       final action = await showModalBottomSheet<String>(
         context: context,
         backgroundColor: Colors.transparent,
@@ -123,11 +121,16 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
       orElse: () => widget.album ?? Album(id: widget.albumId, name: 'Album'),
     );
 
-    final memoriesAsync = ref.watch(albumMemoriesProvider(widget.albumId));
-    final memories = memoriesAsync.valueOrNull ?? [];
-    final hasCover = currentAlbum.thumbnailPath != null &&
+    final entriesAsync = ref.watch(diaryEntriesProvider(widget.albumId));
+    final entries = entriesAsync.valueOrNull ?? [];
+    final needsDetailsCount = ref.watch(needsDetailsCountProvider(widget.albumId)).valueOrNull ?? 0;
+
+    final coverAsync = ref.watch(albumCoverProvider(widget.albumId));
+    final coverBytes = coverAsync.valueOrNull;
+    final hasFileCover = currentAlbum.thumbnailPath != null &&
         currentAlbum.thumbnailPath!.isNotEmpty &&
         File(currentAlbum.thumbnailPath!).existsSync();
+    final hasCover = coverBytes != null || hasFileCover;
 
     return Scaffold(
       backgroundColor: colors.background,
@@ -135,8 +138,9 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
         top: false,
         child: RefreshIndicator(
           onRefresh: () async {
-            ref.invalidate(albumMemoriesProvider(widget.albumId));
-            await ref.read(albumMemoriesProvider(widget.albumId).future);
+            ref.invalidate(diaryEntriesProvider(widget.albumId));
+            ref.invalidate(albumCoverProvider(widget.albumId));
+            await ref.read(diaryEntriesProvider(widget.albumId).future);
           },
           color: colors.primary,
           child: CustomScrollView(
@@ -179,7 +183,12 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
                   background: Stack(
                     fit: StackFit.expand,
                     children: [
-                      if (hasCover)
+                      if (coverBytes != null)
+                        Image.memory(
+                          coverBytes,
+                          fit: BoxFit.cover,
+                        )
+                      else if (hasFileCover)
                         Image.file(
                           File(currentAlbum.thumbnailPath!),
                           fit: BoxFit.cover,
@@ -222,11 +231,54 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
                       hasCover ? Icons.edit_outlined : Icons.image_outlined,
                       color: Colors.white,
                     ),
-                    onPressed: () => _pickThumbnail(context, ref, currentAlbum),
+                    onPressed: () => _pickThumbnail(context, ref, currentAlbum, hasCover),
                   ),
                   const SizedBox(width: 4),
                 ],
               ),
+
+              // Needs Details Banner
+              if (needsDetailsCount > 0)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(AppTheme.spacingMd, 12, AppTheme.spacingMd, 4),
+                    child: InkWell(
+                      onTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => FillInDetailsScreen(albumId: widget.albumId),
+                          ),
+                        );
+                      },
+                      borderRadius: BorderRadius.circular(AppTheme.radiusPill),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: colors.primary.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(AppTheme.radiusPill),
+                          border: Border.all(color: colors.primary.withValues(alpha: 0.3)),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.edit_note_rounded, size: 16, color: colors.primary),
+                            const SizedBox(width: 6),
+                            Text(
+                              '$needsDetailsCount need details',
+                              style: typography.bodyMedium?.copyWith(
+                                color: colors.primary,
+                                fontWeight: FontWeight.w600,
+                                fontSize: 13,
+                              ),
+                            ),
+                            const Spacer(),
+                            Icon(Icons.arrow_forward_ios_rounded, size: 12, color: colors.primary),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
 
               // Status Bar
               SliverToBoxAdapter(
@@ -241,7 +293,7 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
-                        '${memories.length} ${memories.length == 1 ? "entry" : "entries"}',
+                        '${entries.length} ${entries.length == 1 ? "entry" : "entries"}',
                         style: typography.bodySmall?.copyWith(
                           color: colors.inkMuted,
                           fontWeight: FontWeight.w600,
@@ -253,11 +305,11 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
               ),
 
               // 2x2 Photo Grid
-              if (memoriesAsync.isLoading && memories.isEmpty)
+              if (entriesAsync.isLoading && entries.isEmpty)
                 SliverFillRemaining(
                   child: Center(child: CircularProgressIndicator(color: colors.primary)),
                 )
-              else if (memories.isEmpty)
+              else if (entries.isEmpty)
                 SliverFillRemaining(
                   hasScrollBody: false,
                   child: KiokuEmptyState(
@@ -280,18 +332,18 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
                     ),
                     delegate: SliverChildBuilderDelegate(
                       (context, index) {
-                        final memory = memories[index];
+                        final entry = entries[index];
                         return RepaintBoundary(
-                          key: ValueKey(memory.id),
+                          key: ValueKey(entry.id),
                           child: GestureDetector(
-                            onTap: () => context.push('/media/${memory.id}', extra: memory),
+                            onTap: () => context.push('/media/${entry.id}', extra: entry),
                             child: ClipRRect(
                               borderRadius: BorderRadius.circular(AppTheme.radiusPhoto),
                               child: Stack(
                                 fit: StackFit.expand,
                                 children: [
-                                  DriveThumb(memory: memory),
-                                  if (memory.isVideo)
+                                  DiaryThumb(entry: entry),
+                                  if (entry.isVideo)
                                     Align(
                                       alignment: Alignment.center,
                                       child: Container(
@@ -309,7 +361,7 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
                           ),
                         );
                       },
-                      childCount: memories.length,
+                      childCount: entries.length,
                     ),
                   ),
                 ),

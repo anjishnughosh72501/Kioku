@@ -1,23 +1,22 @@
 /// PhotoViewerScreen — full-screen photo viewer with pinch-to-zoom,
-/// swipe between album photos, auto-hiding controls, and swipe-down dismiss.
+/// swipe between album entries, auto-hiding controls, and swipe-down dismiss.
 library;
 
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
-
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:photo_view/photo_view.dart';
+import 'package:photo_view/photo_view_gallery.dart';
 import 'package:share_plus/share_plus.dart';
 
-import 'package:flutter_mobile/core/models/memory.dart';
+import 'package:flutter_mobile/core/models/diary_entry.dart';
 import 'package:flutter_mobile/core/providers.dart';
-import 'package:flutter_mobile/core/storage/local_storage_service.dart';
 import 'package:flutter_mobile/core/theme/index.dart';
+import 'package:flutter_mobile/features/media_viewer/presentation/widgets/edit_details_sheet.dart';
 import 'package:flutter_mobile/shared/design_system/encrypted_badge.dart';
 
 class PhotoViewerScreen extends ConsumerStatefulWidget {
@@ -30,8 +29,8 @@ class PhotoViewerScreen extends ConsumerStatefulWidget {
   });
 
   final String mediaId;
-  final KiokuMemory? memory;
-  final List<KiokuMemory>? albumMemories;
+  final DiaryEntry? memory;
+  final List<DiaryEntry>? albumMemories;
   final int? initialIndex;
 
   @override
@@ -44,9 +43,9 @@ class _PhotoViewerScreenState extends ConsumerState<PhotoViewerScreen>
   late final AnimationController _springController;
   final Map<String, Future<Uint8List>> _bytesCache = {};
 
-  late List<KiokuMemory> _memoriesList;
+  late List<DiaryEntry> _entriesList;
   late int _currentIndex;
-  late String? _currentCaption;
+  DiaryEntry? _activeEntry;
 
   double _dragOffset = 0.0;
   bool _isZoomed = false;
@@ -56,7 +55,6 @@ class _PhotoViewerScreenState extends ConsumerState<PhotoViewerScreen>
   @override
   void initState() {
     super.initState();
-    _currentCaption = widget.memory?.caption;
 
     _springController = AnimationController.unbounded(vsync: this)
       ..addListener(() {
@@ -65,48 +63,21 @@ class _PhotoViewerScreenState extends ConsumerState<PhotoViewerScreen>
         });
       });
 
-    // Populate initial memories list
     if (widget.albumMemories != null && widget.albumMemories!.isNotEmpty) {
-      _memoriesList = widget.albumMemories!;
+      _entriesList = List.of(widget.albumMemories!);
       _currentIndex = widget.initialIndex ??
-          _memoriesList.indexWhere((m) => m.id == widget.mediaId).clamp(0, _memoriesList.length - 1);
+          _entriesList.indexWhere((m) => m.id == widget.mediaId).clamp(0, _entriesList.length - 1);
     } else if (widget.memory != null) {
-      _memoriesList = [widget.memory!];
+      _entriesList = [widget.memory!];
       _currentIndex = 0;
     } else {
-      _memoriesList = [];
+      _entriesList = [];
       _currentIndex = 0;
     }
 
+    _activeEntry = _entriesList.isNotEmpty ? _entriesList[_currentIndex] : widget.memory;
     _pageController = PageController(initialPage: _currentIndex);
     _startOverlayTimer();
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    // If we only had a single memory, check if all memories from provider are available
-    if (_memoriesList.length <= 1) {
-      final allMemories = ref.read(memoriesProvider).valueOrNull ?? [];
-      final activeAlbum = widget.memory?.albumId ?? ref.read(activeAlbumProvider);
-      final filtered = allMemories.where((m) {
-        if (activeAlbum != null && activeAlbum.isNotEmpty) {
-          return m.albumId == activeAlbum;
-        }
-        return true;
-      }).toList();
-
-      if (filtered.isNotEmpty) {
-        final foundIndex = filtered.indexWhere((m) => m.id == widget.mediaId);
-        if (foundIndex >= 0) {
-          setState(() {
-            _memoriesList = filtered;
-            _currentIndex = foundIndex;
-            _pageController.jumpToPage(_currentIndex);
-          });
-        }
-      }
-    }
   }
 
   @override
@@ -119,7 +90,7 @@ class _PhotoViewerScreenState extends ConsumerState<PhotoViewerScreen>
 
   void _startOverlayTimer() {
     _hideOverlayTimer?.cancel();
-    _hideOverlayTimer = Timer(const Duration(seconds: 3), () {
+    _hideOverlayTimer = Timer(const Duration(seconds: 4), () {
       if (mounted && !_isZoomed) {
         setState(() => _showOverlay = false);
       }
@@ -137,15 +108,8 @@ class _PhotoViewerScreenState extends ConsumerState<PhotoViewerScreen>
     });
   }
 
-  KiokuMemory? get _activeMemory {
-    if (_memoriesList.isNotEmpty && _currentIndex < _memoriesList.length) {
-      return _memoriesList[_currentIndex];
-    }
-    return widget.memory;
-  }
-
   String get _activeMediaId {
-    return _activeMemory?.id ?? widget.mediaId;
+    return _activeEntry?.id ?? widget.mediaId;
   }
 
   void _onVerticalDragUpdate(DragUpdateDetails details) {
@@ -171,47 +135,11 @@ class _PhotoViewerScreenState extends ConsumerState<PhotoViewerScreen>
     }
   }
 
-  Future<Uint8List> _getBytesForMemory(KiokuMemory? mem, String mediaId) {
-    return _bytesCache.putIfAbsent(mediaId, () => _loadBytes(mem, mediaId));
+  Future<Uint8List> _getBytesForEntry(String entryId) {
+    return _bytesCache.putIfAbsent(entryId, () => ref.read(entryRepositoryProvider).mediaBytes(entryId));
   }
 
-  Future<Uint8List> _loadBytes(KiokuMemory? mem, String mediaId) async {
-    final activeAlbum = mem?.albumId ?? ref.read(activeAlbumProvider) ?? '';
-    if (activeAlbum.isNotEmpty) {
-      try {
-        final repo = ref.read(encryptedMemoryRepositoryProvider);
-        return await repo.getPhotoBytes(mediaId, albumId: activeAlbum);
-      } catch (e) {
-        if (mediaId.startsWith('mem_') || mediaId.endsWith('.enc')) {
-          rethrow;
-        }
-      }
-    }
-
-    if (mem != null && mem.localPath != null && mem.localPath!.isNotEmpty) {
-      final f = File(mem.localPath!);
-      if (await f.exists()) {
-        final bytes = await f.readAsBytes();
-        if (bytes.length >= 4 && bytes[0] == 0x4B && bytes[1] == 0x49 && bytes[2] == 0x4F) {
-          if (activeAlbum.isNotEmpty) {
-            final repo = ref.read(encryptedMemoryRepositoryProvider);
-            return await repo.getPhotoBytes(mediaId, albumId: activeAlbum);
-          }
-        }
-        return bytes;
-      }
-    }
-
-    if (LocalStorageService.instance.isLocalMemory(mediaId)) {
-      final b = await LocalStorageService.instance.getPhotoBytes(mediaId);
-      if (b != null) return b;
-      throw Exception('Photo not found on device');
-    }
-
-    throw Exception('Photo not found on device: $mediaId');
-  }
-
-  void _showMoreMenu(BuildContext context, KiokuMemory? item) {
+  void _showMoreMenu(BuildContext context, DiaryEntry? item) {
     final colors = context.kiokuColors;
     final typography = Theme.of(context).textTheme;
 
@@ -235,27 +163,27 @@ class _PhotoViewerScreenState extends ConsumerState<PhotoViewerScreen>
               ),
             ),
             ListTile(
+              leading: Icon(Icons.edit_note, color: colors.ink),
+              title: Text('Edit Details', style: typography.bodyMedium?.copyWith(color: colors.ink)),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _editDetails(context, item);
+              },
+            ),
+            ListTile(
               leading: Icon(Icons.share_outlined, color: colors.ink),
               title: Text('Share', style: typography.bodyMedium?.copyWith(color: colors.ink)),
               onTap: () async {
                 Navigator.of(ctx).pop();
-                _shareCurrentMemory(item);
-              },
-            ),
-            ListTile(
-              leading: Icon(Icons.edit_outlined, color: colors.ink),
-              title: Text('Edit Caption', style: typography.bodyMedium?.copyWith(color: colors.ink)),
-              onTap: () {
-                Navigator.of(ctx).pop();
-                _promptEditCaption(context);
+                _shareCurrentEntry(item);
               },
             ),
             ListTile(
               leading: Icon(Icons.delete_outline, color: colors.danger),
-              title: Text('Delete', style: typography.bodyMedium?.copyWith(color: colors.danger)),
+              title: Text('Delete Entry', style: typography.bodyMedium?.copyWith(color: colors.danger)),
               onTap: () {
                 Navigator.of(ctx).pop();
-                _confirmDeleteAndPop(context);
+                _confirmDeleteAndPop();
               },
             ),
             const SizedBox(height: 8),
@@ -265,119 +193,97 @@ class _PhotoViewerScreenState extends ConsumerState<PhotoViewerScreen>
     );
   }
 
-  Future<void> _shareCurrentMemory(KiokuMemory? item) async {
-    try {
-      final bytes = await _getBytesForMemory(item, _activeMediaId);
-      final fileName = item?.fileName ?? '$_activeMediaId.jpg';
-      await Share.shareXFiles(
-        [XFile.fromData(bytes, mimeType: item?.mimeType ?? 'image/jpeg', name: fileName)],
-        text: _currentCaption,
+  Future<void> _editDetails(BuildContext context, DiaryEntry? item) async {
+    final entry = item ?? _activeEntry;
+    if (entry == null) return;
+
+    final updated = await EditDetailsSheet.showForEntry(context, entry);
+    if (!mounted) return;
+    if (updated != null) {
+      setState(() {
+        _activeEntry = entry.copyWith(
+          diaryDate: updated.diaryDateString,
+          caption: updated.caption,
+          story: updated.story,
+          needsDetails: false,
+        );
+        if (_currentIndex < _entriesList.length) {
+          _entriesList[_currentIndex] = _activeEntry!;
+        }
+      });
+      ScaffoldMessenger.of(this.context).showSnackBar(
+        const SnackBar(content: Text('Details saved')),
       );
-    } catch (e) {
-      final text = _currentCaption ?? 'A memory from ${item?.postmarkDate ?? 'Kioku'}';
-      Share.share(text);
     }
   }
 
-  void _promptEditCaption(BuildContext context) {
-    final colors = context.kiokuColors;
-    final typography = Theme.of(context).textTheme;
-    final controller = TextEditingController(text: _currentCaption);
-
-    showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: colors.surfaceContainer,
-        title: Text(
-          'Edit Caption',
-          style: typography.headlineSmall?.copyWith(color: colors.ink),
-        ),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          maxLength: 500,
-          decoration: const InputDecoration(hintText: 'Add a cozy note or caption...'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: Text('Cancel', style: typography.bodyMedium?.copyWith(color: colors.inkMuted)),
-          ),
-          TextButton(
-            onPressed: () {
-              setState(() => _currentCaption = controller.text.trim());
-              Navigator.of(dialogContext).pop();
-            },
-            child: Text('Save', style: typography.bodyMedium?.copyWith(color: colors.accentDark)),
-          ),
-        ],
-      ),
-    );
+  Future<void> _shareCurrentEntry(DiaryEntry? item) async {
+    final entry = item ?? _activeEntry;
+    final text = entry?.caption ?? (entry?.hasStory ?? false ? entry!.story!.split('\n').first : 'Kioku diary memory');
+    Share.share(text);
   }
 
-  void _confirmDeleteAndPop(BuildContext context) {
+  Future<void> _confirmDeleteAndPop() async {
     final colors = context.kiokuColors;
     final typography = Theme.of(context).textTheme;
 
-    showDialog<bool>(
+    final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (dialogCtx) => AlertDialog(
         backgroundColor: colors.surfaceContainer,
-        title: Text(
-          'Delete this memory?',
-          style: typography.headlineSmall?.copyWith(color: colors.ink),
-        ),
+        title: Text('Delete entry?', style: typography.headlineSmall?.copyWith(color: colors.ink)),
         content: Text(
-          'This will permanently remove it from your album. This action cannot be undone.',
+          'This will permanently delete this photo and all its details.',
           style: typography.bodyMedium?.copyWith(color: colors.inkMuted),
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
             child: Text('Cancel', style: typography.bodyMedium?.copyWith(color: colors.inkMuted)),
           ),
           TextButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
             child: Text('Delete', style: typography.bodyMedium?.copyWith(color: colors.danger, fontWeight: FontWeight.w600)),
           ),
         ],
       ),
-    ).then((confirmed) async {
-      if (confirmed == true && context.mounted) {
-        try {
-          await ref.read(memoriesProvider.notifier).delete(_activeMediaId);
-          if (context.mounted) {
-            context.pop();
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Memory deleted')),
-            );
-          }
-        } catch (e) {
-          if (context.mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text('Failed to delete memory: $e'), backgroundColor: colors.danger),
-            );
-          }
-        }
+    );
+
+    if (confirmed == true && mounted) {
+      try {
+        await ref.read(entryRepositoryProvider).deleteEntry(_activeMediaId);
+        if (!mounted) return;
+        context.pop();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Entry deleted')),
+        );
+      } catch (e) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to delete: $e'), backgroundColor: colors.danger),
+        );
       }
-    });
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final colors = context.kiokuColors;
     final typography = Theme.of(context).textTheme;
-    final item = _activeMemory;
-
-    final caption = _currentCaption ?? item?.caption;
-    final meta = item != null ? '${item.postmarkDate} · ${item.uploaderLabel}' : '';
-    final bgOpacity = (1.0 - (_dragOffset / 320.0)).clamp(0.0, 1.0);
+    final activeItem = _activeEntry;
 
     final albums = ref.watch(albumsProvider).valueOrNull ?? [];
-    final currentAlbum = albums.where((a) => a.id == item?.albumId).firstOrNull;
-    final albumTitle = item?.albumName ?? currentAlbum?.title ?? 'Kioku Memory';
+    final currentAlbum = albums.where((a) => a.id == activeItem?.albumId).firstOrNull;
+    final albumTitle = currentAlbum?.title ?? 'Diary';
 
-    final itemCount = _memoriesList.isEmpty ? 1 : _memoriesList.length;
+    final bgOpacity = ((1.0 - (_dragOffset / 300.0)).clamp(0.0, 1.0));
+
+    // Formatted date
+    String dateLabel = 'No date';
+    final effDate = activeItem?.effectiveDate;
+    if (effDate != null) {
+      dateLabel = '${effDate.year}-${effDate.month.toString().padLeft(2, '0')}-${effDate.day.toString().padLeft(2, '0')}';
+    }
 
     return Scaffold(
       backgroundColor: Colors.black.withValues(alpha: bgOpacity),
@@ -385,71 +291,81 @@ class _PhotoViewerScreenState extends ConsumerState<PhotoViewerScreen>
         onTap: _toggleOverlay,
         onVerticalDragUpdate: _isZoomed ? null : _onVerticalDragUpdate,
         onVerticalDragEnd: _isZoomed ? null : _onVerticalDragEnd,
-        behavior: HitTestBehavior.translucent,
         child: Stack(
+          fit: StackFit.expand,
           children: [
-            // Center photo viewer / PageView
+            // Interactive PhotoView Gallery
             Transform.translate(
               offset: Offset(0, _dragOffset),
-              child: PageView.builder(
-                controller: _pageController,
-                physics: _isZoomed ? const NeverScrollableScrollPhysics() : const BouncingScrollPhysics(),
-                itemCount: itemCount,
-                onPageChanged: (index) {
-                  setState(() {
-                    _currentIndex = index;
-                    _currentCaption = _memoriesList.isNotEmpty ? _memoriesList[index].caption : widget.memory?.caption;
-                  });
-                  _startOverlayTimer();
-                },
-                itemBuilder: (context, index) {
-                  final memoryItem = _memoriesList.isNotEmpty ? _memoriesList[index] : widget.memory;
-                  final mediaId = memoryItem?.id ?? widget.mediaId;
-
-                  return FutureBuilder<Uint8List>(
-                    future: _getBytesForMemory(memoryItem, mediaId),
-                    builder: (context, snapshot) {
-                      if (snapshot.connectionState == ConnectionState.waiting) {
-                        return Center(
-                          child: CircularProgressIndicator(color: colors.primary),
-                        );
-                      }
-                      if (snapshot.hasError || snapshot.data == null) {
-                        return Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(Icons.broken_image_outlined, size: 56, color: Colors.white38),
-                              const SizedBox(height: 8),
-                              Text(
-                                'Could not load this memory',
-                                style: typography.bodyMedium?.copyWith(color: Colors.white70),
-                              ),
-                            ],
+              child: _entriesList.isNotEmpty
+                  ? PhotoViewGallery.builder(
+                      itemCount: _entriesList.length,
+                      pageController: _pageController,
+                      builder: (ctx, index) {
+                        final entry = _entriesList[index];
+                        return PhotoViewGalleryPageOptions.customChild(
+                          child: FutureBuilder<Uint8List>(
+                            future: _getBytesForEntry(entry.id),
+                            builder: (context, snapshot) {
+                              if (snapshot.connectionState == ConnectionState.waiting) {
+                                return const Center(
+                                  child: CircularProgressIndicator(color: Colors.white70),
+                                );
+                              }
+                              if (snapshot.hasError || !snapshot.hasData) {
+                                return Center(
+                                  child: Icon(Icons.broken_image_outlined, size: 56, color: colors.inkSubtle),
+                                );
+                              }
+                              return Image.memory(
+                                snapshot.data!,
+                                fit: BoxFit.contain,
+                              );
+                            },
                           ),
+                          minScale: PhotoViewComputedScale.contained,
+                          maxScale: PhotoViewComputedScale.covered * 3.0,
+                          heroAttributes: PhotoViewHeroAttributes(tag: 'diary_media_${entry.id}'),
                         );
-                      }
-                      return PhotoView(
-                        imageProvider: MemoryImage(snapshot.data!),
-                        minScale: PhotoViewComputedScale.contained,
-                        maxScale: PhotoViewComputedScale.covered * 4,
-                        initialScale: PhotoViewComputedScale.contained,
-                        scaleStateChangedCallback: (state) {
-                          final zoomed = state != PhotoViewScaleState.initial;
-                          setState(() {
-                            _isZoomed = zoomed;
-                            if (zoomed) {
-                              _showOverlay = false;
-                            }
-                          });
+                      },
+                      onPageChanged: (index) {
+                        setState(() {
+                          _currentIndex = index;
+                          _activeEntry = _entriesList[index];
+                        });
+                      },
+                      scaleStateChangedCallback: (state) {
+                        setState(() {
+                          _isZoomed = state != PhotoViewScaleState.initial;
+                        });
+                      },
+                    )
+                  : Center(
+                      child: FutureBuilder<Uint8List>(
+                        future: _getBytesForEntry(widget.mediaId),
+                        builder: (context, snapshot) {
+                          if (snapshot.connectionState == ConnectionState.waiting) {
+                            return const Center(child: CircularProgressIndicator(color: Colors.white70));
+                          }
+                          if (snapshot.hasError || !snapshot.hasData) {
+                            return Center(
+                              child: Icon(Icons.broken_image_outlined, size: 56, color: colors.inkSubtle),
+                            );
+                          }
+                          return PhotoView(
+                            imageProvider: MemoryImage(snapshot.data!),
+                            minScale: PhotoViewComputedScale.contained,
+                            maxScale: PhotoViewComputedScale.covered * 3.0,
+                            heroAttributes: PhotoViewHeroAttributes(tag: 'diary_media_${widget.mediaId}'),
+                            scaleStateChangedCallback: (state) {
+                              setState(() {
+                                _isZoomed = state != PhotoViewScaleState.initial;
+                              });
+                            },
+                          );
                         },
-                        backgroundDecoration: const BoxDecoration(color: Colors.transparent),
-                        heroAttributes: PhotoViewHeroAttributes(tag: 'memory_media_$mediaId'),
-                      );
-                    },
-                  );
-                },
-              ),
+                      ),
+                    ),
             ),
 
             // Top overlay bar
@@ -469,7 +385,8 @@ class _PhotoViewerScreenState extends ConsumerState<PhotoViewerScreen>
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
                         colors: [
-                          Colors.black.withValues(alpha: 0.75),
+                          Colors.black.withValues(alpha: 0.7),
+                          Colors.black.withValues(alpha: 0.3),
                           Colors.transparent,
                         ],
                       ),
@@ -480,32 +397,22 @@ class _PhotoViewerScreenState extends ConsumerState<PhotoViewerScreen>
                         Row(
                           children: [
                             IconButton(
-                              icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white, size: 22),
-                              tooltip: 'Close viewer',
+                              icon: const Icon(Icons.arrow_back, color: Colors.white, size: 24),
                               onPressed: () => context.pop(),
                             ),
-                            const SizedBox(width: 4),
+                            const SizedBox(width: 8),
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                               decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.15),
+                                color: Colors.white.withValues(alpha: 0.2),
                                 borderRadius: BorderRadius.circular(AppTheme.radiusPill),
-                                border: Border.all(
-                                  color: Colors.white.withValues(alpha: 0.25),
-                                  width: 0.8,
-                                ),
                               ),
-                              child: ConstrainedBox(
-                                constraints: const BoxConstraints(maxWidth: 160),
-                                child: Text(
-                                  albumTitle,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                  ),
+                              child: Text(
+                                albumTitle,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
                             ),
@@ -513,15 +420,12 @@ class _PhotoViewerScreenState extends ConsumerState<PhotoViewerScreen>
                         ),
                         Row(
                           children: [
-                            const EncryptedBadge(
-                              variant: EncryptedBadgeVariant.standard,
-                              label: 'E2EE',
-                            ),
+                            const EncryptedBadge(variant: EncryptedBadgeVariant.compact),
                             const SizedBox(width: 4),
                             IconButton(
                               icon: const Icon(Icons.more_vert_rounded, color: Colors.white, size: 24),
                               tooltip: 'More options',
-                              onPressed: () => _showMoreMenu(context, item),
+                              onPressed: () => _showMoreMenu(context, activeItem),
                             ),
                           ],
                         ),
@@ -536,7 +440,7 @@ class _PhotoViewerScreenState extends ConsumerState<PhotoViewerScreen>
             AnimatedPositioned(
               duration: const Duration(milliseconds: 250),
               curve: Curves.easeOutCubic,
-              bottom: _showOverlay ? 0 : -160,
+              bottom: _showOverlay ? 0 : -200,
               left: 0,
               right: 0,
               child: Opacity(
@@ -550,8 +454,8 @@ class _PhotoViewerScreenState extends ConsumerState<PhotoViewerScreen>
                         begin: Alignment.bottomCenter,
                         end: Alignment.topCenter,
                         colors: [
-                          Colors.black.withValues(alpha: 0.85),
-                          Colors.black.withValues(alpha: 0.4),
+                          Colors.black.withValues(alpha: 0.9),
+                          Colors.black.withValues(alpha: 0.5),
                           Colors.transparent,
                         ],
                         stops: const [0.0, 0.7, 1.0],
@@ -565,10 +469,10 @@ class _PhotoViewerScreenState extends ConsumerState<PhotoViewerScreen>
                             mainAxisSize: MainAxisSize.min,
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              if (caption != null && caption.isNotEmpty) ...[
+                              if (activeItem?.caption != null && activeItem!.caption!.isNotEmpty) ...[
                                 Text(
-                                  caption,
-                                  maxLines: 3,
+                                  activeItem.caption!,
+                                  maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                   style: typography.headlineSmall?.copyWith(
                                     color: Colors.white,
@@ -576,30 +480,50 @@ class _PhotoViewerScreenState extends ConsumerState<PhotoViewerScreen>
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
-                                const SizedBox(height: 6),
+                                const SizedBox(height: 4),
                               ],
-                              if (meta.isNotEmpty)
+                              if (activeItem?.story != null && activeItem!.story!.isNotEmpty) ...[
                                 Text(
-                                  meta,
-                                  style: typography.bodySmall?.copyWith(
-                                    color: Colors.white.withValues(alpha: 0.8),
-                                    fontSize: 12,
+                                  activeItem.story!,
+                                  maxLines: 3,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: typography.bodyMedium?.copyWith(
+                                    color: Colors.white.withValues(alpha: 0.9),
+                                    fontSize: 13,
                                   ),
                                 ),
+                                const SizedBox(height: 4),
+                              ],
+                              Row(
+                                children: [
+                                  if (activeItem?.hasStory ?? false) ...[
+                                    const Icon(Icons.notes, color: Colors.white70, size: 14),
+                                    const SizedBox(width: 4),
+                                  ],
+                                  Text(
+                                    dateLabel,
+                                    style: typography.bodySmall?.copyWith(
+                                      color: Colors.white.withValues(alpha: 0.7),
+                                      fontSize: 11,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ],
                           ),
                         ),
                         const SizedBox(width: 12),
                         IconButton(
-                          onPressed: () => _shareCurrentMemory(item),
+                          onPressed: () => _editDetails(context, activeItem),
                           style: IconButton.styleFrom(
                             backgroundColor: Colors.white.withValues(alpha: 0.18),
                             padding: const EdgeInsets.all(12),
                           ),
+                          tooltip: 'Edit Details',
                           icon: const Icon(
-                            Icons.share_outlined,
+                            Icons.edit_note,
                             color: Colors.white,
-                            size: 20,
+                            size: 22,
                           ),
                         ),
                       ],
