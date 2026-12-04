@@ -1,69 +1,59 @@
 # Terms of Service for Kioku (記憶)
 
-**Last Updated**: September 18, 2026  
-**Effective Date**: September 18, 2026  
+**Last Updated**: December 4, 2026  
+**Effective Date**: December 4, 2026  
 
-Welcome to Kioku. By downloading, accessing, or using the Kioku mobile application or associated software ("Software"), you agree to be bound by these Terms of Service ("Terms").
-
----
-
-## 1. Description of Service
-
-Kioku is a client-side, zero-knowledge, end-to-end encrypted personal album and private memory sharing application. Kioku allows users to store personal photos and videos on their own local storage or personal cloud storage backends (including Google Drive, Amazon S3, WebDAV, or P2P mesh).
+Welcome to Kioku. By downloading, accessing, or using the Kioku mobile application or associated source code ("Software"), you agree to be bound by these Terms of Service ("Terms").
 
 ---
 
-## 2. User Responsibilities & Cryptographic Key Management
+## 1. Description of Software
 
-- **Your Recovery Phrase**: Kioku utilizes a 24-word BIP39 mnemonic recovery phrase to derive and protect your cryptographic vault. **You are solely responsible for securely backing up this phrase.**
-- **No Server-Side Recovery**: Because Kioku operates on a zero-knowledge architecture, **Kioku cannot recover, restore, or reset lost master keys or forgotten recovery phrases.**
-- **Authorized Sharing**: You are responsible for any album invitations or friend codes you distribute. Only share claim tokens and friend codes with trusted individuals.
+Kioku is an offline, local-only, on-device encrypted personal photo and video diary application. Kioku does not provide user accounts, cloud storage, remote synchronization, friend sharing, or server-side backups. All data created in Kioku is stored locally on your device.
+
+---
+
+## 2. User Responsibilities & Data Loss Warning
+
+- **Local-Only Storage**: Because Kioku operates offline with no remote servers, **uninstalling the app, clearing app data, or losing or resetting your device will permanently erase your diary** unless you have saved your photos and videos elsewhere.
+- **Your Recovery Phrase**: Kioku generates a 24-word BIP-39 mnemonic recovery phrase associated with your vault key. You are responsible for keeping your recovery phrase and device secure.
+- **No Server-Side Recovery**: Kioku has no servers or accounts and **cannot recover, restore, or reset lost keys, forgotten PINs, or deleted data.**
+- **Device Security**: Kioku relies on your device's operating system security (such as screen lock, Keystore/Keychain, and filesystem sandboxing). Kioku cannot protect data against a rooted, jailbroken, or otherwise compromised device.
 
 ---
 
 ## 3. Acceptable Use
 
-You agree not to use Kioku to:
-- Violate any applicable local, national, or international laws or regulations.
-- Store or transmit unlawful, infringing, threatening, defamatory, or abusive material.
-- Attempt to interfere with, disrupt, or exploit the signaling backend, P2P mesh network, or other users' devices.
-- Reverse engineer or tamper with security or cryptographic controls beyond lawful security research.
+You agree not to use Kioku to violate any applicable local, national, or international laws or regulations.
 
 ---
 
-## 4. Bring Your Own Storage & Third-Party Providers
+## 4. Intellectual Property & Licensing
 
-- Kioku provides client-side encryption and storage abstraction. Storage quotas, uptime, terms, and billing for external cloud providers (Google Drive, AWS S3, WebDAV) are subject to your separate agreements with those respective third-party providers.
-- Kioku is not liable for data loss, service interruption, or account suspension imposed by third-party storage hosts.
-
----
-
-## 5. Intellectual Property & Ownership
-
-- **Your Content**: You retain 100% intellectual property ownership and rights to all photos, videos, audio, text, and albums stored or shared via Kioku.
-- **The Software**: Kioku and its source code, design elements, Japanese stationery aesthetics, trademarks, and documentation are protected by applicable copyright and intellectual property laws.
+- **Your Content**: You retain 100% ownership and all intellectual property rights to all photos, videos, captions, stories, and albums you store in Kioku.
+- **Open-Source License**: The Kioku source code is licensed under the [MIT License](LICENSE). Nothing in these Terms restricts any rights granted to you under the MIT License.
 
 ---
 
-## 6. Disclaimer of Warranties
+## 5. Disclaimer of Warranties
 
-THE SOFTWARE IS PROVIDED "AS IS" AND "AS AVAILABLE", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND NON-INFRINGEMENT. KIOKU MAKES NO WARRANTY THAT THE SOFTWARE WILL BE COMPLETELY ERROR-FREE, UNINTERRUPTED, OR COMPATIBLE WITH ALL DEVICE CONFIGURATIONS.
-
----
-
-## 7. Limitation of Liability
-
-TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, IN NO EVENT SHALL KIOKU, ITS AUTHORS, OR CONTRIBUTORS BE LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, OR PUNITIVE DAMAGES, INCLUDING BUT NOT LIMITED TO LOSS OF DATA, DEVICE DAMAGE, OR BUSINESS INTERRUPTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR INABILITY TO USE THE SOFTWARE.
+THE SOFTWARE IS PROVIDED "AS IS" AND "AS AVAILABLE", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND NON-INFRINGEMENT. KIOKU MAKES NO WARRANTY THAT THE SOFTWARE WILL BE ERROR-FREE, UNINTERRUPTED, OR COMPATIBLE WITH ALL DEVICE CONFIGURATIONS.
 
 ---
 
-## 8. Modifications to Terms
+## 6. Limitation of Liability
 
-We reserve the right to modify these Terms at any time. Changes will be posted in this repository and within the application documentation. Continued use of Kioku following notice of changes constitutes your acceptance of the revised Terms.
+TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, IN NO EVENT SHALL KIOKU, ITS AUTHORS, OR CONTRIBUTORS BE LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, OR PUNITIVE DAMAGES, INCLUDING BUT NOT LIMITED TO LOSS OF DATA OR DEVICE DAMAGE, ARISING OUT OF OR IN CONNECTION WITH THE USE OR INABILITY TO USE THE SOFTWARE.
 
 ---
 
-## 9. Contact & Inquiries
+## 7. Modifications to Terms
+
+We may update these Terms from time to time by posting the revised version in this repository.
+
+---
+
+## 8. Contact & Inquiries
 
 For questions or concerns regarding these Terms, please reach out via our GitHub repository:  
 https://github.com/anjishnughosh72501/Kioku

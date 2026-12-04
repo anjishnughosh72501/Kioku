@@ -7,11 +7,11 @@ import 'package:flutter_mobile/core/crypto/recovery_service.dart';
 import 'package:flutter_mobile/core/services/app_lock_service.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:sodium_libs/src/platforms/sodium_windows.dart';
+import '../helpers/sodium_test_helper.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  SodiumWindows.registerWith();
+  TestSodiumPlatform.registerWith();
 
   setUpAll(() async {
     await CryptoCore.instance.init();

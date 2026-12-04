@@ -1,12 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:sodium_libs/src/platforms/sodium_windows.dart';
+import '../helpers/sodium_test_helper.dart';
 import 'package:flutter_mobile/core/crypto/crypto_core.dart';
 import 'package:flutter_mobile/core/crypto/key_store.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  SodiumWindows.registerWith();
+  TestSodiumPlatform.registerWith();
 
   setUpAll(() async {
     await CryptoCore.instance.init();

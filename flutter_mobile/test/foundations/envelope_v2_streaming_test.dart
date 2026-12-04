@@ -2,13 +2,13 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sodium_libs/src/platforms/sodium_windows.dart';
+import '../helpers/sodium_test_helper.dart';
 import 'package:flutter_mobile/core/crypto/crypto_core.dart';
 import 'package:flutter_mobile/core/crypto/encrypted_envelope.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  SodiumWindows.registerWith();
+  TestSodiumPlatform.registerWith();
 
   late Directory tempDir;
   late Uint8List vaultKey;

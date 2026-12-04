@@ -4,7 +4,7 @@ import 'dart:typed_data';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:sodium_libs/src/platforms/sodium_windows.dart';
+import '../helpers/sodium_test_helper.dart';
 
 import 'package:flutter_mobile/core/crypto/crypto_core.dart';
 import 'package:flutter_mobile/core/crypto/encrypted_envelope.dart';
@@ -14,7 +14,7 @@ import 'package:flutter_mobile/core/migration/beta_importer.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  SodiumWindows.registerWith();
+  TestSodiumPlatform.registerWith();
 
   late Directory tempDir;
   late AppDatabase db;

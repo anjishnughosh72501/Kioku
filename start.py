@@ -356,7 +356,7 @@ def compute_sha256(filepath):
 
 
 def store_and_sync_apk(built_apk_path, build_mode):
-    """Store the newly built APK in the main folder and synchronize releases directory."""
+    """Store the newly built APK in the main folder."""
     if not os.path.exists(built_apk_path):
         safe_print(f"ERROR: Built APK not found at {built_apk_path}")
         return None
@@ -372,31 +372,6 @@ def store_and_sync_apk(built_apk_path, build_mode):
     safe_print(f"  Size:    {size_mb:.1f} MB ({os.path.getsize(main_folder_apk):,} bytes)")
     safe_print(f"  SHA-256: {sha256_hash}")
     safe_print("========================================================")
-
-    # For release builds, also synchronize releases/v1-releaseBeta.apk and releases/README.md
-    if build_mode == "release":
-        releases_dir = os.path.join(ROOT, "releases")
-        os.makedirs(releases_dir, exist_ok=True)
-        release_target = os.path.join(releases_dir, "v1-releaseBeta.apk")
-        shutil.copy2(built_apk_path, release_target)
-        safe_print(f"  Synchronized release bundle: {release_target}")
-
-        readme_path = os.path.join(releases_dir, "README.md")
-        if os.path.exists(readme_path):
-            try:
-                with open(readme_path, "r", encoding="utf-8") as f:
-                    readme_content = f.read()
-                updated = re.sub(
-                    r"(\| \*\*`v1-releaseBeta\.apk`\*\* \|.*?\| )`[A-Fa-f0-9]{64}`( \|)",
-                    rf"\g<1>`{sha256_hash}`\g<2>",
-                    readme_content,
-                )
-                if updated != readme_content:
-                    with open(readme_path, "w", encoding="utf-8") as f:
-                        f.write(updated)
-                    safe_print("  Updated SHA-256 checksum in releases/README.md")
-            except Exception as ex:
-                safe_print(f"  Notice: could not update releases/README.md: {ex}")
 
     return main_folder_apk
 

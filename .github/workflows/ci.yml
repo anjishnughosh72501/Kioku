@@ -20,8 +20,12 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
+          flutter-version: '3.41.5'
           channel: 'stable'
           cache: true
+
+      - name: Install libsodium for crypto tests
+        run: sudo apt-get update && sudo apt-get install -y libsodium-dev
 
       - name: Install dependencies
         run: flutter pub get
