@@ -157,5 +157,23 @@ void main() {
       expect(disabled, isTrue);
       expect(lockService.isEnabled, isFalse);
     });
+
+    test('Brute force protection locks out after multiple failed attempts', () async {
+      SharedPreferences.setMockInitialValues({});
+      FlutterSecureStorage.setMockInitialValues({});
+
+      final lockService = AppLockService.instance;
+      await lockService.setPin('1234');
+
+      for (int i = 0; i < 5; i++) {
+        await lockService.verifyPin('0000');
+      }
+
+      expect(lockService.isLockedOut, isTrue);
+      expect(lockService.lockoutRemainingSeconds, greaterThan(0));
+
+      // Even correct PIN is rejected while locked out
+      expect(await lockService.verifyPin('1234'), isFalse);
+    });
   });
 }

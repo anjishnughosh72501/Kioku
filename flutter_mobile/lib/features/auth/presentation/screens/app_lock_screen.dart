@@ -46,6 +46,11 @@ class _AppLockScreenState extends State<AppLockScreen> {
   bool _isChecking = false;
 
   void _onDigit(String digit) {
+    if (AppLockService.instance.isLockedOut) {
+      HapticFeedback.heavyImpact();
+      setState(() => _hasError = true);
+      return;
+    }
     if (_pin.length >= 6 || _isChecking) return;
     HapticFeedback.lightImpact();
     setState(() {
@@ -231,11 +236,17 @@ class _AppLockScreenState extends State<AppLockScreen> {
             ),
             const SizedBox(height: 8),
             Text(
-              _hasError ? 'Incorrect PIN. Try again.' : 'Enter PIN to unlock',
+              AppLockService.instance.isLockedOut
+                  ? 'Too many attempts. Locked for ${AppLockService.instance.lockoutRemainingSeconds}s'
+                  : (_hasError ? 'Incorrect PIN. Try again.' : 'Enter PIN to unlock'),
               style: TextStyle(
                 fontSize: 14,
-                color: _hasError ? Colors.redAccent : (isDark ? Colors.white60 : Colors.black54),
-                fontWeight: _hasError ? FontWeight.bold : FontWeight.normal,
+                color: (AppLockService.instance.isLockedOut || _hasError)
+                    ? Colors.redAccent
+                    : (isDark ? Colors.white60 : Colors.black54),
+                fontWeight: (AppLockService.instance.isLockedOut || _hasError)
+                    ? FontWeight.bold
+                    : FontWeight.normal,
               ),
             ),
             const SizedBox(height: 24),

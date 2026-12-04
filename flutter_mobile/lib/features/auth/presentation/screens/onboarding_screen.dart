@@ -63,6 +63,13 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
             'Import entire moments in bulk with no questions asked. A gentle "Needs details" shelf lets you revisit and write whenever you like.',
         pill: 'Effortless Journaling',
       ),
+      const _OnboardingPageData(
+        icon: Icons.vpn_key_outlined,
+        title: '24-Word Recovery Phrase',
+        subtitle:
+            'Because Kioku has zero cloud servers, only your private 24-word recovery phrase can restore your vault if you switch devices. You can view it anytime in Settings.',
+        pill: 'Zero Knowledge',
+      ),
     ];
 
     return Scaffold(

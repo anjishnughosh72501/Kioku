@@ -15,6 +15,7 @@ import 'package:flutter_mobile/core/providers.dart';
 import 'package:flutter_mobile/core/theme/index.dart';
 import 'package:flutter_mobile/features/upload/presentation/widgets/bulk_import_progress_sheet.dart';
 import 'package:flutter_mobile/shared/widgets/clay_card.dart';
+import 'package:flutter_mobile/shared/widgets/create_album_dialog.dart';
 import 'package:flutter_mobile/shared/widgets/washi_tape.dart';
 
 class UploadScreen extends ConsumerStatefulWidget {
@@ -32,7 +33,6 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
   XFile? _pickedFile;
   bool _isVideo = false;
   bool _saving = false;
-  bool _detailsExpanded = false;
   DateTime? _selectedDate;
 
   @override
@@ -78,6 +78,27 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
     });
   }
 
+  Future<void> _captureVideo() async {
+    final file = await _picker.pickVideo(
+      source: ImageSource.camera,
+      maxDuration: const Duration(minutes: 5),
+    );
+    if (file == null) return;
+    setState(() {
+      _pickedFile = file;
+      _isVideo = true;
+    });
+  }
+
+  Future<bool> _showCreateAlbumDialog(BuildContext context) async {
+    final name = await CreateAlbumDialog.show(context);
+    if (name != null && name.trim().isNotEmpty && mounted) {
+      await ref.read(albumsProvider.notifier).refresh();
+      return true;
+    }
+    return false;
+  }
+
   Future<void> _pickMultipleMedia() async {
     final files = await _picker.pickMultipleMedia();
     if (files.isEmpty) return;
@@ -93,8 +114,13 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
 
     if (albumId == null) {
       if (!mounted) return;
-      _showMessage('Create or pick an album first');
-      return;
+      final created = await _showCreateAlbumDialog(context);
+      if (!created || !mounted) return;
+      albumId = ref.read(activeAlbumProvider);
+      if (albumId == null) {
+        _showMessage('Create or pick an album first');
+        return;
+      }
     }
 
     if (!mounted) return;
@@ -136,8 +162,13 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
       return;
     }
     if (albumId == null) {
-      _showMessage('Create or pick an album first');
-      return;
+      final created = await _showCreateAlbumDialog(context);
+      if (!created || !mounted) return;
+      albumId = ref.read(activeAlbumProvider);
+      if (albumId == null) {
+        _showMessage('Create or pick an album first');
+        return;
+      }
     }
 
     setState(() => _saving = true);
@@ -179,7 +210,6 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
   }
 
   void _pickTargetAlbum(BuildContext context, List<Album> albums) {
-    if (albums.isEmpty) return;
     final colors = context.kiokuColors;
     final typography = Theme.of(context).textTheme;
     final currentActiveId = ref.read(activeAlbumProvider);
@@ -191,42 +221,85 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(AppTheme.radiusCard)),
       ),
       builder: (sheetCtx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(AppTheme.spacingMd),
-              child: Text(
-                'Choose Destination Album',
-                style: typography.headlineSmall?.copyWith(color: colors.ink),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppTheme.spacingMd, vertical: 12),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Choose Destination Album',
+                      style: typography.headlineSmall?.copyWith(color: colors.ink, fontSize: 18),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close, size: 20),
+                      onPressed: () => Navigator.of(sheetCtx).pop(),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            ...albums.map((album) {
-              final selected = album.id == currentActiveId;
-              final rowColors = colors.withAlbumTint(album.id);
-              return ListTile(
-                leading: Icon(
-                  selected ? Icons.folder_special : Icons.folder_outlined,
-                  color: selected ? rowColors.primaryDark : colors.inkMuted,
+              ListTile(
+                leading: Container(
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                    color: colors.primary.withValues(alpha: 0.15),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(Icons.add, color: colors.primaryDark, size: 20),
                 ),
                 title: Text(
-                  album.title,
+                  'Create New Album',
                   style: typography.bodyMedium?.copyWith(
-                    color: colors.ink,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                    color: colors.primaryDark,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
-                trailing: selected
-                    ? Icon(Icons.check_circle, color: rowColors.primaryDark, size: 20)
-                    : null,
-                onTap: () {
-                  ref.read(activeAlbumProvider.notifier).set(album.id);
+                onTap: () async {
                   Navigator.of(sheetCtx).pop();
+                  await _showCreateAlbumDialog(context);
                 },
-              );
-            }),
-            const SizedBox(height: AppTheme.spacingMd),
-          ],
+              ),
+              const Divider(height: 1),
+              if (albums.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.all(AppTheme.spacingLg),
+                  child: Text(
+                    'No albums found. Tap "Create New Album" above to get started.',
+                    style: typography.bodySmall?.copyWith(color: colors.inkMuted),
+                    textAlign: TextAlign.center,
+                  ),
+                )
+              else
+                ...albums.map((album) {
+                  final selected = album.id == currentActiveId;
+                  final rowColors = colors.withAlbumTint(album.id);
+                  return ListTile(
+                    leading: Icon(
+                      selected ? Icons.folder_special : Icons.folder_outlined,
+                      color: selected ? rowColors.primaryDark : colors.inkMuted,
+                    ),
+                    title: Text(
+                      album.title,
+                      style: typography.bodyMedium?.copyWith(
+                        color: colors.ink,
+                        fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                      ),
+                    ),
+                    trailing: selected
+                        ? Icon(Icons.check_circle, color: rowColors.primaryDark, size: 20)
+                        : null,
+                    onTap: () {
+                      ref.read(activeAlbumProvider.notifier).set(album.id);
+                      Navigator.of(sheetCtx).pop();
+                    },
+                  );
+                }),
+              const SizedBox(height: AppTheme.spacingMd),
+            ],
+          ),
         ),
       ),
     );
@@ -391,39 +464,57 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
                         const SizedBox(width: AppTheme.spacingSm),
                         Expanded(
                           child: OutlinedButton.icon(
-                            onPressed: _pickMultipleMedia,
-                            icon: Icon(Icons.photo_library, size: 17, color: colors.primaryDark),
-                            label: Text('Add Many',
-                                style: typography.bodyMedium?.copyWith(
-                                  fontSize: 12,
-                                  color: colors.primaryDark,
-                                  fontWeight: FontWeight.w600,
-                                )),
+                            onPressed: _captureVideo,
+                            icon: Icon(Icons.video_call_outlined, size: 17, color: colors.ink),
+                            label: Text('Record Video',
+                                style: typography.bodyMedium?.copyWith(fontSize: 12, color: colors.ink)),
                             style: OutlinedButton.styleFrom(
                               padding: const EdgeInsets.symmetric(vertical: 12),
                               shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(AppTheme.radiusCard)),
-                              side: BorderSide(color: colors.primaryDark.withValues(alpha: 0.5)),
+                              side: BorderSide(color: colors.divider),
                             ),
                           ),
                         ),
                       ],
-                    ).animate().fadeIn(delay: 150.ms, duration: 300.ms),
+                    ).animate().fadeIn(delay: 140.ms, duration: 300.ms),
+
+                    const SizedBox(height: AppTheme.spacingSm),
+
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: _pickMultipleMedia,
+                        icon: Icon(Icons.photo_library, size: 18, color: colors.primaryDark),
+                        label: Text('Add Multiple (Bulk Import)',
+                            style: typography.bodyMedium?.copyWith(
+                              fontSize: 13,
+                              color: colors.primaryDark,
+                              fontWeight: FontWeight.w600,
+                            )),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(AppTheme.radiusCard)),
+                          side: BorderSide(color: colors.primaryDark.withValues(alpha: 0.5)),
+                        ),
+                      ),
+                    ).animate().fadeIn(delay: 180.ms, duration: 300.ms),
 
                     const SizedBox(height: AppTheme.spacingMd),
 
                     // Target Album Picker
-                    InkWell(
-                      onTap: () => _pickTargetAlbum(context, albums),
-                      borderRadius: BorderRadius.circular(AppTheme.radiusCard),
-                      child: ClayCard(
-                        variant: ClayVariant.defaultCard,
-                        padding: const EdgeInsets.all(AppTheme.spacingMd),
-                        child: Row(
-                          children: [
-                            Icon(Icons.folder_open_outlined, size: 18, color: colors.primary),
-                            const SizedBox(width: 8),
-                            Expanded(
+                    ClayCard(
+                      variant: ClayVariant.defaultCard,
+                      padding: const EdgeInsets.symmetric(horizontal: AppTheme.spacingMd, vertical: 12),
+                      child: Row(
+                        children: [
+                          Icon(Icons.folder_open_outlined, size: 20, color: colors.primary),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: InkWell(
+                              onTap: () => _pickTargetAlbum(context, albums),
+                              borderRadius: BorderRadius.circular(8),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
@@ -432,77 +523,106 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
                                     style: typography.bodySmall?.copyWith(color: colors.inkMuted, fontSize: 11),
                                   ),
                                   Text(
-                                    targetAlbum?.title ?? 'Select an album',
+                                    targetAlbum?.title ?? (albums.isEmpty ? 'No album yet' : 'Select an album'),
                                     style: typography.bodyMedium?.copyWith(
-                                      color: colors.ink,
+                                      color: targetAlbum != null ? colors.ink : colors.inkMuted,
                                       fontWeight: FontWeight.w600,
                                     ),
                                   ),
                                 ],
                               ),
                             ),
-                            Text(
-                              'Change',
-                              style: typography.bodySmall?.copyWith(
-                                color: colors.primaryDark,
-                                fontWeight: FontWeight.w600,
+                          ),
+                          TextButton.icon(
+                            onPressed: () => _showCreateAlbumDialog(context),
+                            icon: const Icon(Icons.add, size: 16),
+                            label: const Text('New Album'),
+                            style: TextButton.styleFrom(
+                              foregroundColor: colors.primaryDark,
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          OutlinedButton(
+                            onPressed: () => _pickTargetAlbum(context, albums),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: colors.ink,
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              side: BorderSide(color: colors.divider),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(8),
                               ),
                             ),
-                            const SizedBox(width: 4),
-                            Icon(Icons.arrow_drop_down, color: colors.primaryDark, size: 20),
-                          ],
-                        ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  'Change',
+                                  style: typography.bodySmall?.copyWith(
+                                    color: colors.ink,
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 11,
+                                  ),
+                                ),
+                                const SizedBox(width: 2),
+                                Icon(Icons.arrow_drop_down, color: colors.ink, size: 16),
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
                     ).animate().fadeIn(delay: 180.ms, duration: 300.ms),
 
                     const SizedBox(height: AppTheme.spacingMd),
 
-                    // Collapsible "Add details" section
+                    // Details section (shown on scroll, no dropdown arrow)
                     ClayCard(
                       variant: ClayVariant.defaultCard,
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                      padding: const EdgeInsets.all(AppTheme.spacingMd),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          InkWell(
-                            onTap: () => setState(() => _detailsExpanded = !_detailsExpanded),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 8),
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    _detailsExpanded ? Icons.expand_less : Icons.expand_more,
-                                    color: colors.primaryDark,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    'Add details (optional)',
-                                    style: typography.bodyMedium?.copyWith(
-                                      color: colors.ink,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                  const Spacer(),
-                                  if (!_detailsExpanded && (_selectedDate != null || _captionController.text.isNotEmpty))
-                                    Text(
-                                      'Added',
-                                      style: typography.bodySmall?.copyWith(
-                                        color: colors.primaryDark,
-                                        fontWeight: FontWeight.w500,
-                                      ),
-                                    ),
-                                ],
+                          Row(
+                            children: [
+                              Icon(Icons.edit_note_rounded, size: 22, color: colors.primary),
+                              const SizedBox(width: 8),
+                              Text(
+                                'Memory Details',
+                                style: typography.bodyLarge?.copyWith(
+                                  color: colors.ink,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
-                            ),
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: colors.surfaceContainerLow,
+                                  borderRadius: BorderRadius.circular(AppTheme.radiusPill),
+                                ),
+                                child: Text(
+                                  'Optional',
+                                  style: typography.bodySmall?.copyWith(
+                                    color: colors.inkMuted,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                          if (_detailsExpanded) ...[
-                            const Divider(height: 16),
-                            // Date Picker
-                            Row(
-                              children: [
-                                Icon(Icons.calendar_today_outlined, size: 18, color: colors.primary),
-                                const SizedBox(width: 8),
-                                Text(
+                          const SizedBox(height: AppTheme.spacingMd),
+                          // Date Picker row
+                          Row(
+                            children: [
+                              Icon(Icons.calendar_today_outlined, size: 18, color: colors.primary),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
                                   _selectedDate != null
                                       ? '${_selectedDate!.year}-${_selectedDate!.month.toString().padLeft(2, '0')}-${_selectedDate!.day.toString().padLeft(2, '0')}'
                                       : 'Date: Auto (photo date)',
@@ -511,61 +631,59 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
                                     fontWeight: _selectedDate != null ? FontWeight.w600 : FontWeight.w400,
                                   ),
                                 ),
-                                const Spacer(),
-                                if (_selectedDate != null)
-                                  IconButton(
-                                    icon: Icon(Icons.clear, size: 18, color: colors.inkMuted),
-                                    onPressed: () => setState(() => _selectedDate = null),
-                                    tooltip: 'Clear date',
-                                  ),
-                                TextButton(
-                                  onPressed: () => _pickDate(context),
-                                  child: Text(
-                                    _selectedDate == null ? 'Set Date' : 'Change',
-                                    style: typography.bodySmall?.copyWith(
-                                      color: colors.primaryDark,
-                                      fontWeight: FontWeight.w600,
-                                    ),
+                              ),
+                              if (_selectedDate != null)
+                                IconButton(
+                                  icon: Icon(Icons.clear, size: 18, color: colors.inkMuted),
+                                  onPressed: () => setState(() => _selectedDate = null),
+                                  tooltip: 'Clear date',
+                                ),
+                              TextButton(
+                                onPressed: () => _pickDate(context),
+                                child: Text(
+                                  _selectedDate == null ? 'Set Date' : 'Change',
+                                  style: typography.bodySmall?.copyWith(
+                                    color: colors.primaryDark,
+                                    fontWeight: FontWeight.w600,
                                   ),
                                 ),
-                              ],
-                            ),
-                            const Divider(height: 16),
-                            // Caption
-                            Text(
-                              'Caption (up to 500 characters)',
-                              style: typography.bodySmall?.copyWith(color: colors.inkMuted, fontSize: 11),
-                            ),
-                            TextField(
-                              controller: _captionController,
-                              maxLines: 2,
-                              maxLength: 500,
-                              decoration: InputDecoration(
-                                hintText: 'Add a short caption...',
-                                hintStyle: typography.bodyMedium?.copyWith(color: colors.inkSubtle),
-                                border: InputBorder.none,
                               ),
-                              style: typography.bodyMedium?.copyWith(color: colors.ink),
+                            ],
+                          ),
+                          const Divider(height: 16),
+                          // Caption
+                          Text(
+                            'Caption (up to 500 characters)',
+                            style: typography.bodySmall?.copyWith(color: colors.inkMuted, fontSize: 11),
+                          ),
+                          TextField(
+                            controller: _captionController,
+                            maxLines: 2,
+                            maxLength: 500,
+                            decoration: InputDecoration(
+                              hintText: 'Add a short caption...',
+                              hintStyle: typography.bodyMedium?.copyWith(color: colors.inkSubtle),
+                              border: InputBorder.none,
                             ),
-                            const Divider(height: 16),
-                            // Story
-                            Text(
-                              'Story (optional thoughts, notes, reflections)',
-                              style: typography.bodySmall?.copyWith(color: colors.inkMuted, fontSize: 11),
+                            style: typography.bodyMedium?.copyWith(color: colors.ink),
+                          ),
+                          const Divider(height: 16),
+                          // Story
+                          Text(
+                            'Story (optional thoughts, notes, reflections)',
+                            style: typography.bodySmall?.copyWith(color: colors.inkMuted, fontSize: 11),
+                          ),
+                          TextField(
+                            controller: _storyController,
+                            maxLines: 4,
+                            maxLength: 20000,
+                            decoration: InputDecoration(
+                              hintText: 'Write the story behind this memory...',
+                              hintStyle: typography.bodyMedium?.copyWith(color: colors.inkSubtle),
+                              border: InputBorder.none,
                             ),
-                            TextField(
-                              controller: _storyController,
-                              maxLines: 4,
-                              maxLength: 20000,
-                              decoration: InputDecoration(
-                                hintText: 'Write the story behind this memory...',
-                                hintStyle: typography.bodyMedium?.copyWith(color: colors.inkSubtle),
-                                border: InputBorder.none,
-                              ),
-                              style: typography.bodyMedium?.copyWith(color: colors.ink),
-                            ),
-                            const SizedBox(height: 8),
-                          ],
+                            style: typography.bodyMedium?.copyWith(color: colors.ink),
+                          ),
                         ],
                       ),
                     ).animate().fadeIn(delay: 200.ms, duration: 300.ms),

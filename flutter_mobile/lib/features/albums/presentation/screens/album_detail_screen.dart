@@ -10,7 +10,6 @@ import 'package:image_picker/image_picker.dart';
 import 'package:flutter_mobile/core/models/album.dart';
 import 'package:flutter_mobile/core/providers.dart';
 import 'package:flutter_mobile/core/theme/index.dart';
-import 'package:flutter_mobile/features/albums/presentation/screens/fill_in_details_screen.dart';
 import 'package:flutter_mobile/shared/widgets/diary_thumb.dart';
 import 'package:flutter_mobile/shared/design_system/index.dart';
 
@@ -29,6 +28,121 @@ class AlbumDetailScreen extends ConsumerStatefulWidget {
 }
 
 class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
+  Future<void> _renameAlbum(BuildContext context, WidgetRef ref, Album album) async {
+    final colors = context.kiokuColors;
+    final typography = Theme.of(context).textTheme;
+    final controller = TextEditingController(text: album.title);
+
+    final newName = await showDialog<String>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        backgroundColor: colors.surfaceContainer,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppTheme.radiusCard),
+        ),
+        title: Text(
+          'Rename Album',
+          style: typography.headlineSmall?.copyWith(color: colors.ink),
+        ),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: InputDecoration(
+            labelText: 'Album Name',
+            labelStyle: TextStyle(color: colors.inkMuted),
+            focusedBorder: UnderlineInputBorder(
+              borderSide: BorderSide(color: colors.primary),
+            ),
+          ),
+          style: TextStyle(color: colors.ink),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(),
+            child: Text('Cancel', style: TextStyle(color: colors.inkMuted)),
+          ),
+          TextButton(
+            onPressed: () {
+              final text = controller.text.trim();
+              if (text.isNotEmpty) {
+                Navigator.of(dialogCtx).pop(text);
+              }
+            },
+            child: Text(
+              'Save',
+              style: TextStyle(color: colors.primaryDark, fontWeight: FontWeight.bold),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (newName != null && newName.isNotEmpty && context.mounted) {
+      await ref.read(entryRepositoryProvider).renameAlbum(album.id, newName);
+      await ref.read(albumsProvider.notifier).refresh();
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Album renamed to "$newName"')),
+        );
+      }
+    }
+  }
+
+  Future<void> _deleteAlbum(BuildContext context, WidgetRef ref, Album album) async {
+    final colors = context.kiokuColors;
+    final typography = Theme.of(context).textTheme;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        backgroundColor: colors.surfaceContainer,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppTheme.radiusCard),
+        ),
+        title: Text(
+          'Delete "${album.title}"?',
+          style: typography.headlineSmall?.copyWith(color: colors.danger),
+        ),
+        content: Text(
+          'This will permanently delete this album and all its encrypted photos, videos, and stories. This action cannot be undone.',
+          style: typography.bodyMedium?.copyWith(color: colors.inkMuted),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
+            child: Text('Cancel', style: TextStyle(color: colors.inkMuted)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
+            child: Text(
+              'Delete Album',
+              style: TextStyle(color: colors.danger, fontWeight: FontWeight.bold),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true && context.mounted) {
+      await ref.read(entryRepositoryProvider).deleteAlbum(album.id);
+      await ref.read(albumsProvider.notifier).refresh();
+
+      final currentActiveId = ref.read(activeAlbumProvider);
+      if (currentActiveId == album.id) {
+        final remaining = ref.read(albumsProvider).valueOrNull ?? [];
+        final nextId = remaining.where((a) => a.id != album.id).firstOrNull?.id;
+        ref.read(activeAlbumProvider.notifier).set(nextId);
+      }
+
+      if (context.mounted) {
+        context.pop();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Album "${album.title}" deleted')),
+        );
+      }
+    }
+  }
+
   Future<void> _pickThumbnail(
     BuildContext context,
     WidgetRef ref,
@@ -225,13 +339,60 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
                     icon: const Icon(Icons.add_photo_alternate_outlined, color: Colors.white),
                     onPressed: () => context.push('/upload'),
                   ),
-                  IconButton(
-                    tooltip: hasCover ? 'Change Cover Photo' : 'Set Cover Photo',
-                    icon: Icon(
-                      hasCover ? Icons.edit_outlined : Icons.image_outlined,
-                      color: Colors.white,
+                  PopupMenuButton<String>(
+                    tooltip: 'Album Options',
+                    icon: const Icon(Icons.more_vert, color: Colors.white),
+                    color: colors.surfaceContainer,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(AppTheme.radiusCard),
                     ),
-                    onPressed: () => _pickThumbnail(context, ref, currentAlbum, hasCover),
+                    onSelected: (value) {
+                      switch (value) {
+                        case 'rename':
+                          _renameAlbum(context, ref, currentAlbum);
+                          break;
+                        case 'cover':
+                          _pickThumbnail(context, ref, currentAlbum, hasCover);
+                          break;
+                        case 'delete':
+                          _deleteAlbum(context, ref, currentAlbum);
+                          break;
+                      }
+                    },
+                    itemBuilder: (ctx) => [
+                      PopupMenuItem(
+                        value: 'rename',
+                        child: Row(
+                          children: [
+                            Icon(Icons.drive_file_rename_outline, color: colors.ink, size: 20),
+                            const SizedBox(width: 12),
+                            Text('Rename Album', style: TextStyle(color: colors.ink)),
+                          ],
+                        ),
+                      ),
+                      PopupMenuItem(
+                        value: 'cover',
+                        child: Row(
+                          children: [
+                            Icon(Icons.image_outlined, color: colors.ink, size: 20),
+                            const SizedBox(width: 12),
+                            Text(hasCover ? 'Change Cover Photo' : 'Set Cover Photo',
+                                style: TextStyle(color: colors.ink)),
+                          ],
+                        ),
+                      ),
+                      const PopupMenuDivider(),
+                      PopupMenuItem(
+                        value: 'delete',
+                        child: Row(
+                          children: [
+                            Icon(Icons.delete_outline, color: colors.danger, size: 20),
+                            const SizedBox(width: 12),
+                            Text('Delete Album', style: TextStyle(color: colors.danger, fontWeight: FontWeight.w600)),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(width: 4),
                 ],
@@ -244,11 +405,7 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
                     padding: const EdgeInsets.fromLTRB(AppTheme.spacingMd, 12, AppTheme.spacingMd, 4),
                     child: InkWell(
                       onTap: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => FillInDetailsScreen(albumId: widget.albumId),
-                          ),
-                        );
+                        context.push('/fill-in-details', extra: widget.albumId);
                       },
                       borderRadius: BorderRadius.circular(AppTheme.radiusPill),
                       child: Container(

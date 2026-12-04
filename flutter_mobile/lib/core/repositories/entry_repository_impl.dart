@@ -18,6 +18,7 @@ import '../models/diary_entry.dart';
 import '../models/entry_cursor.dart';
 import '../models/entry_details.dart';
 import '../models/import_progress.dart';
+import '../utils/lru_cache.dart';
 import 'entry_repository.dart';
 
 class EntryRepositoryImpl implements EntryRepository {
@@ -25,16 +26,20 @@ class EntryRepositoryImpl implements EntryRepository {
   final KeyStore _keyStore;
   final Directory? _customRootDir;
 
-  final Map<String, Uint8List> _thumbCache = {};
-  final Map<String, Uint8List> _mediaCache = {};
+  final ByteBudgetLruCache _thumbCache;
+  final ByteBudgetLruCache _mediaCache;
 
   EntryRepositoryImpl({
     required AppDatabase database,
     KeyStore? keyStore,
     Directory? customRootDir,
+    int maxThumbCacheBytes = 25 * 1024 * 1024,
+    int maxMediaCacheBytes = 50 * 1024 * 1024,
   })  : _db = database,
         _keyStore = keyStore ?? KeyStore.instance,
-        _customRootDir = customRootDir;
+        _customRootDir = customRootDir,
+        _thumbCache = ByteBudgetLruCache(maxBytes: maxThumbCacheBytes),
+        _mediaCache = ByteBudgetLruCache(maxBytes: maxMediaCacheBytes);
 
   Future<Directory> _getKiokuDir() async {
     final customDir = _customRootDir;
@@ -556,8 +561,9 @@ class EntryRepositoryImpl implements EntryRepository {
 
   @override
   Future<Uint8List?> thumbnailBytes(String id) async {
-    if (_thumbCache.containsKey(id)) {
-      return _thumbCache[id];
+    final cached = _thumbCache.get(id);
+    if (cached != null) {
+      return cached;
     }
     final entry = await getEntry(id);
     if (entry == null) return null;
@@ -573,7 +579,7 @@ class EntryRepositoryImpl implements EntryRepository {
             sourceFile: thumbFile,
             vaultKey: vaultKey,
           );
-          _thumbCache[id] = bytes;
+          _thumbCache.put(id, bytes);
           return bytes;
         } catch (_) {}
       }
@@ -582,7 +588,7 @@ class EntryRepositoryImpl implements EntryRepository {
     if (!entry.isVideo) {
       try {
         final bytes = await mediaBytes(id);
-        _thumbCache[id] = bytes;
+        _thumbCache.put(id, bytes);
         return bytes;
       } catch (_) {}
     }
@@ -591,8 +597,9 @@ class EntryRepositoryImpl implements EntryRepository {
 
   @override
   Future<Uint8List> mediaBytes(String id) async {
-    if (_mediaCache.containsKey(id)) {
-      return _mediaCache[id]!;
+    final cached = _mediaCache.get(id);
+    if (cached != null) {
+      return cached;
     }
     final entry = await getEntry(id);
     if (entry == null) {
@@ -608,7 +615,7 @@ class EntryRepositoryImpl implements EntryRepository {
       sourceFile: mediaFile,
       vaultKey: vaultKey,
     );
-    _mediaCache[id] = bytes;
+    _mediaCache.put(id, bytes);
     return bytes;
   }
 
@@ -642,8 +649,13 @@ class EntryRepositoryImpl implements EntryRepository {
   @override
   Future<List<DiaryEntry>> entriesOnThisDay(DateTime now) async {
     final vaultKey = await _keyStore.getVaultKey();
+    final monthDayStr = '-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    final thisYearPrefix = '${now.year}$monthDayStr';
+
     final query = _db.select(_db.entries)
-      ..where((tbl) => tbl.diaryDate.isNotNull() | tbl.capturedAt.isNotNull());
+      ..where((tbl) =>
+          (tbl.diaryDate.like('%$monthDayStr') & tbl.diaryDate.like('$thisYearPrefix%').not()) |
+          (tbl.diaryDate.isNull() & tbl.capturedAt.isNotNull()));
     final rows = await query.get();
     final entries = rows.map((r) => _mapEntryDataToDiaryEntry(r, vaultKey)).toList();
 
@@ -660,8 +672,16 @@ class EntryRepositoryImpl implements EntryRepository {
   @override
   Future<List<DiaryEntry>> entriesInMonth(int year, int month) async {
     final vaultKey = await _keyStore.getVaultKey();
+    final yearMonthStr = '$year-${month.toString().padLeft(2, '0')}';
+    final startOfMonth = DateTime(year, month, 1);
+    final endOfMonth = DateTime(year, month + 1, 1).subtract(const Duration(milliseconds: 1));
+
     final query = _db.select(_db.entries)
-      ..where((tbl) => tbl.diaryDate.isNotNull() | tbl.capturedAt.isNotNull());
+      ..where((tbl) =>
+          tbl.diaryDate.like('$yearMonthStr%') |
+          (tbl.diaryDate.isNull() &
+              tbl.capturedAt.isBiggerOrEqualValue(startOfMonth) &
+              tbl.capturedAt.isSmallerOrEqualValue(endOfMonth)));
     final rows = await query.get();
     final entries = rows.map((r) => _mapEntryDataToDiaryEntry(r, vaultKey)).toList();
 
@@ -678,12 +698,21 @@ class EntryRepositoryImpl implements EntryRepository {
   @override
   Future<List<DiaryEntry>> entriesInLastDays(DateTime now, int days) async {
     final vaultKey = await _keyStore.getVaultKey();
+    final start = now.subtract(Duration(days: days));
+    final startDateStr =
+        '${start.year}-${start.month.toString().padLeft(2, '0')}-${start.day.toString().padLeft(2, '0')}';
+    final nowDateStr =
+        '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+
     final query = _db.select(_db.entries)
-      ..where((tbl) => tbl.diaryDate.isNotNull() | tbl.capturedAt.isNotNull());
+      ..where((tbl) =>
+          (tbl.diaryDate.isBiggerOrEqualValue(startDateStr) & tbl.diaryDate.isSmallerOrEqualValue(nowDateStr)) |
+          (tbl.diaryDate.isNull() &
+              tbl.capturedAt.isBiggerOrEqualValue(start) &
+              tbl.capturedAt.isSmallerOrEqualValue(now)));
     final rows = await query.get();
     final entries = rows.map((r) => _mapEntryDataToDiaryEntry(r, vaultKey)).toList();
 
-    final start = now.subtract(Duration(days: days));
     final results = entries.where((e) {
       final d = e.datedDate;
       if (d == null) return false;

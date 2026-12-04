@@ -252,13 +252,15 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
 
                   if (item is _FeedMemoryEntry) {
                     final entry = item.entry;
-                    return Padding(
+                    return RepaintBoundary(
                       key: ValueKey('entry_${entry.id}'),
-                      padding: const EdgeInsets.only(bottom: AppTheme.spacingMd),
-                      child: MemoryCard(
-                        item: entry,
-                        colors: colors,
-                        typography: typography,
+                      child: Padding(
+                        padding: const EdgeInsets.only(bottom: AppTheme.spacingMd),
+                        child: MemoryCard(
+                          item: entry,
+                          colors: colors,
+                          typography: typography,
+                        ),
                       ),
                     );
                   }

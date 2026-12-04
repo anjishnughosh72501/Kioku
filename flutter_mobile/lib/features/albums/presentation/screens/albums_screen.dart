@@ -5,10 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
-import 'package:flutter_mobile/core/models/memory.dart';
+import 'package:flutter_mobile/core/models/album.dart';
 import 'package:flutter_mobile/core/providers.dart';
 import 'package:flutter_mobile/core/theme/index.dart';
-import 'package:flutter_mobile/features/albums/presentation/screens/fill_in_details_screen.dart';
 import 'package:flutter_mobile/shared/design_system/index.dart';
 import 'package:flutter_mobile/shared/widgets/clay_card.dart';
 import 'package:flutter_mobile/shared/widgets/create_album_dialog.dart';
@@ -16,6 +15,163 @@ import 'package:flutter_mobile/shared/widgets/create_album_dialog.dart';
 
 class AlbumsScreen extends ConsumerWidget {
   const AlbumsScreen({super.key});
+
+  Future<void> _renameAlbum(BuildContext context, WidgetRef ref, Album album) async {
+    final colors = context.kiokuColors;
+    final typography = Theme.of(context).textTheme;
+    final controller = TextEditingController(text: album.title);
+
+    final newName = await showDialog<String>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        backgroundColor: colors.surfaceContainer,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppTheme.radiusCard)),
+        title: Text('Rename Album', style: typography.headlineSmall?.copyWith(color: colors.ink)),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: InputDecoration(
+            labelText: 'Album Name',
+            labelStyle: TextStyle(color: colors.inkMuted),
+            focusedBorder: UnderlineInputBorder(borderSide: BorderSide(color: colors.primary)),
+          ),
+          style: TextStyle(color: colors.ink),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(),
+            child: Text('Cancel', style: TextStyle(color: colors.inkMuted)),
+          ),
+          TextButton(
+            onPressed: () {
+              final text = controller.text.trim();
+              if (text.isNotEmpty) Navigator.of(dialogCtx).pop(text);
+            },
+            child: Text('Save', style: TextStyle(color: colors.primaryDark, fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+
+    if (newName != null && newName.isNotEmpty && context.mounted) {
+      await ref.read(entryRepositoryProvider).renameAlbum(album.id, newName);
+      await ref.read(albumsProvider.notifier).refresh();
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Album renamed to "$newName"')),
+        );
+      }
+    }
+  }
+
+  Future<void> _deleteAlbum(BuildContext context, WidgetRef ref, Album album) async {
+    final colors = context.kiokuColors;
+    final typography = Theme.of(context).textTheme;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        backgroundColor: colors.surfaceContainer,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppTheme.radiusCard)),
+        title: Text('Delete "${album.title}"?', style: typography.headlineSmall?.copyWith(color: colors.danger)),
+        content: Text(
+          'This will permanently delete this album and all its encrypted photos, videos, and stories. This action cannot be undone.',
+          style: typography.bodyMedium?.copyWith(color: colors.inkMuted),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
+            child: Text('Cancel', style: TextStyle(color: colors.inkMuted)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
+            child: Text('Delete Album', style: TextStyle(color: colors.danger, fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true && context.mounted) {
+      await ref.read(entryRepositoryProvider).deleteAlbum(album.id);
+      await ref.read(albumsProvider.notifier).refresh();
+
+      final currentActiveId = ref.read(activeAlbumProvider);
+      if (currentActiveId == album.id) {
+        final remaining = ref.read(albumsProvider).valueOrNull ?? [];
+        final nextId = remaining.where((a) => a.id != album.id).firstOrNull?.id;
+        ref.read(activeAlbumProvider.notifier).set(nextId);
+      }
+
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Album "${album.title}" deleted')),
+        );
+      }
+    }
+  }
+
+  void _showAlbumOptionsSheet(BuildContext context, WidgetRef ref, Album album) {
+    final colors = context.kiokuColors;
+    final typography = Theme.of(context).textTheme;
+
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: colors.surfaceContainer,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(AppTheme.radiusCard))),
+      builder: (sheetCtx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 36,
+              height: 4,
+              margin: const EdgeInsets.symmetric(vertical: 8),
+              decoration: BoxDecoration(color: colors.divider, borderRadius: BorderRadius.circular(2)),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Text(album.title, style: typography.titleMedium?.copyWith(color: colors.ink, fontWeight: FontWeight.bold)),
+            ),
+            ListTile(
+              leading: Icon(Icons.folder_open_outlined, color: colors.ink),
+              title: Text('Open Album', style: TextStyle(color: colors.ink)),
+              onTap: () {
+                Navigator.of(sheetCtx).pop();
+                ref.read(activeAlbumProvider.notifier).set(album.id);
+                context.push('/albums/${album.id}', extra: album);
+              },
+            ),
+            ListTile(
+              leading: Icon(Icons.drive_file_rename_outline, color: colors.ink),
+              title: Text('Rename Album', style: TextStyle(color: colors.ink)),
+              onTap: () {
+                Navigator.of(sheetCtx).pop();
+                _renameAlbum(context, ref, album);
+              },
+            ),
+            ListTile(
+              leading: Icon(Icons.photo_camera_outlined, color: colors.ink),
+              title: Text('Change Cover Thumbnail', style: TextStyle(color: colors.ink)),
+              onTap: () {
+                Navigator.of(sheetCtx).pop();
+                _pickThumbnailForAlbum(context, ref, album);
+              },
+            ),
+            const Divider(),
+            ListTile(
+              leading: Icon(Icons.delete_outline, color: colors.danger),
+              title: Text('Delete Album', style: TextStyle(color: colors.danger, fontWeight: FontWeight.w600)),
+              onTap: () {
+                Navigator.of(sheetCtx).pop();
+                _deleteAlbum(context, ref, album);
+              },
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+  }
 
   Future<void> _pickThumbnailForAlbum(
     BuildContext context,
@@ -150,9 +306,7 @@ class AlbumsScreen extends ConsumerWidget {
                   padding: const EdgeInsets.fromLTRB(AppTheme.spacingMd, 4, AppTheme.spacingMd, 4),
                   child: InkWell(
                     onTap: () {
-                      Navigator.of(context).push(
-                        MaterialPageRoute(builder: (_) => const FillInDetailsScreen()),
-                      );
+                      context.push('/fill-in-details');
                     },
                     borderRadius: BorderRadius.circular(AppTheme.radiusPill),
                     child: Container(
@@ -278,7 +432,7 @@ class AlbumsScreen extends ConsumerWidget {
                   ref.read(activeAlbumProvider.notifier).set(album.id);
                   context.push('/albums/${album.id}', extra: album);
                 },
-                onLongPress: () => _pickThumbnailForAlbum(context, ref, album),
+                onLongPress: () => _showAlbumOptionsSheet(context, ref, album),
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
