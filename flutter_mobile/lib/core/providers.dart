@@ -10,6 +10,7 @@ import 'package:flutter_mobile/core/crypto/key_store.dart';
 import 'package:flutter_mobile/core/database/database.dart' hide Albums, Entries;
 import 'package:flutter_mobile/core/models/album.dart';
 import 'package:flutter_mobile/core/models/diary_entry.dart';
+import 'package:flutter_mobile/core/models/entry_cursor.dart';
 import 'package:flutter_mobile/core/repositories/entry_repository.dart';
 import 'package:flutter_mobile/core/repositories/entry_repository_impl.dart';
 import 'package:flutter_mobile/features/auth/presentation/widgets/username_dialog.dart';
@@ -31,6 +32,111 @@ final entryRepositoryProvider = Provider<EntryRepository>((ref) {
 final diaryEntriesProvider = StreamProvider.family<List<DiaryEntry>, String?>((ref, albumId) {
   return ref.watch(entryRepositoryProvider).watchEntries(albumId: albumId);
 });
+
+class PaginatedEntriesState {
+  final List<DiaryEntry> extraEntries;
+  final bool hasMore;
+  final bool isLoadingMore;
+
+  const PaginatedEntriesState({
+    this.extraEntries = const [],
+    this.hasMore = true,
+    this.isLoadingMore = false,
+  });
+
+  PaginatedEntriesState copyWith({
+    List<DiaryEntry>? extraEntries,
+    bool? hasMore,
+    bool? isLoadingMore,
+  }) {
+    return PaginatedEntriesState(
+      extraEntries: extraEntries ?? this.extraEntries,
+      hasMore: hasMore ?? this.hasMore,
+      isLoadingMore: isLoadingMore ?? this.isLoadingMore,
+    );
+  }
+}
+
+class PaginatedEntriesNotifier extends StateNotifier<PaginatedEntriesState> {
+  static const int pageSize = 40;
+
+  PaginatedEntriesNotifier(this._ref, this._albumId)
+      : super(const PaginatedEntriesState());
+
+  final Ref _ref;
+  final String? _albumId;
+
+  Future<void> loadMore() async {
+    if (state.isLoadingMore || !state.hasMore) return;
+    final firstPage =
+        _ref.read(diaryEntriesProvider(_albumId)).valueOrNull ?? const [];
+    if (firstPage.length < pageSize && state.extraEntries.isEmpty) {
+      state = state.copyWith(hasMore: false);
+      return;
+    }
+    final currentAll = _merge(firstPage, state.extraEntries);
+    if (currentAll.isEmpty) {
+      state = state.copyWith(hasMore: false);
+      return;
+    }
+
+    state = state.copyWith(isLoadingMore: true);
+    try {
+      final cursor = EntryCursor.fromEntry(currentAll.last);
+      final repo = _ref.read(entryRepositoryProvider);
+      final nextPage = await repo
+          .watchEntries(albumId: _albumId, limit: pageSize, after: cursor)
+          .first;
+      if (!mounted) return;
+      final existingIds = currentAll.map((e) => e.id).toSet();
+      final fresh = nextPage.where((e) => !existingIds.contains(e.id)).toList();
+      state = state.copyWith(
+        extraEntries: [...state.extraEntries, ...fresh],
+        hasMore: nextPage.length >= pageSize,
+        isLoadingMore: false,
+      );
+    } catch (_) {
+      if (!mounted) return;
+      state = state.copyWith(isLoadingMore: false);
+    }
+  }
+
+  void reset() {
+    state = const PaginatedEntriesState();
+  }
+
+  static List<DiaryEntry> _merge(
+    List<DiaryEntry> firstPage,
+    List<DiaryEntry> extra,
+  ) {
+    if (extra.isEmpty) return firstPage;
+    final seen = <String>{for (final e in firstPage) e.id};
+    return [
+      ...firstPage,
+      for (final e in extra)
+        if (seen.add(e.id)) e,
+    ];
+  }
+}
+
+final paginatedEntriesPagerProvider = StateNotifierProvider.autoDispose
+    .family<PaginatedEntriesNotifier, PaginatedEntriesState, String?>(
+  (ref, albumId) => PaginatedEntriesNotifier(ref, albumId),
+);
+
+final paginatedEntriesProvider =
+    Provider.autoDispose.family<AsyncValue<List<DiaryEntry>>, String?>(
+  (ref, albumId) {
+    final firstPageAsync = ref.watch(diaryEntriesProvider(albumId));
+    final pager = ref.watch(paginatedEntriesPagerProvider(albumId));
+    return firstPageAsync.whenData(
+      (firstPage) => PaginatedEntriesNotifier._merge(
+        firstPage,
+        pager.extraEntries,
+      ),
+    );
+  },
+);
 
 final needsDetailsCountProvider = StreamProvider.family<int, String?>((ref, albumId) {
   return ref.watch(entryRepositoryProvider).watchNeedsDetailsCount(albumId: albumId);

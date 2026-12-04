@@ -15,15 +15,21 @@ class EditDetailsSheet extends ConsumerStatefulWidget {
     super.key,
     required this.entryId,
     required this.initialDetails,
+    this.captionLocked = false,
+    this.storyLocked = false,
   });
 
   final String entryId;
   final EntryDetails initialDetails;
+  final bool captionLocked;
+  final bool storyLocked;
 
   static Future<EntryDetails?> show(
     BuildContext context, {
     required String entryId,
     required EntryDetails initialDetails,
+    bool captionLocked = false,
+    bool storyLocked = false,
   }) {
     return showModalBottomSheet<EntryDetails>(
       context: context,
@@ -32,6 +38,8 @@ class EditDetailsSheet extends ConsumerStatefulWidget {
       builder: (_) => EditDetailsSheet(
         entryId: entryId,
         initialDetails: initialDetails,
+        captionLocked: captionLocked,
+        storyLocked: storyLocked,
       ),
     );
   }
@@ -48,6 +56,8 @@ class EditDetailsSheet extends ConsumerStatefulWidget {
         caption: entry.caption,
         story: entry.story,
       ),
+      captionLocked: entry.captionDecryptFailed,
+      storyLocked: entry.storyDecryptFailed,
     );
   }
 
@@ -211,15 +221,23 @@ class _EditDetailsSheetState extends ConsumerState<EditDetailsSheet> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Caption (optional)',
-                      style: typography.bodySmall?.copyWith(color: colors.inkMuted, fontSize: 11),
+                      widget.captionLocked
+                          ? 'Caption (locked — failed to decrypt; preserved safely)'
+                          : 'Caption (optional)',
+                      style: typography.bodySmall?.copyWith(
+                        color: widget.captionLocked ? colors.danger : colors.inkMuted,
+                        fontSize: 11,
+                      ),
                     ),
                     TextField(
                       controller: _captionController,
+                      enabled: !widget.captionLocked,
                       maxLength: 500,
                       maxLines: 2,
                       decoration: InputDecoration(
-                        hintText: 'Short headline or note...',
+                        hintText: widget.captionLocked
+                            ? 'Encrypted caption cannot be edited while locked'
+                            : 'Short headline or note...',
                         hintStyle: typography.bodyMedium?.copyWith(color: colors.inkSubtle),
                         border: InputBorder.none,
                       ),
@@ -238,15 +256,23 @@ class _EditDetailsSheetState extends ConsumerState<EditDetailsSheet> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Story (optional thoughts, reflections)',
-                      style: typography.bodySmall?.copyWith(color: colors.inkMuted, fontSize: 11),
+                      widget.storyLocked
+                          ? 'Story (locked — failed to decrypt; preserved safely)'
+                          : 'Story (optional thoughts, reflections)',
+                      style: typography.bodySmall?.copyWith(
+                        color: widget.storyLocked ? colors.danger : colors.inkMuted,
+                        fontSize: 11,
+                      ),
                     ),
                     TextField(
                       controller: _storyController,
+                      enabled: !widget.storyLocked,
                       maxLength: 20000,
                       maxLines: 5,
                       decoration: InputDecoration(
-                        hintText: 'Write the story behind this memory...',
+                        hintText: widget.storyLocked
+                            ? 'Encrypted story cannot be edited while locked'
+                            : 'Write the story behind this memory...',
                         hintStyle: typography.bodyMedium?.copyWith(color: colors.inkSubtle),
                         border: InputBorder.none,
                       ),

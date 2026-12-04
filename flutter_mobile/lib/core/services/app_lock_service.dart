@@ -4,6 +4,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter_mobile/core/crypto/key_store.dart';
 import 'package:flutter_mobile/core/crypto/recovery_service.dart';
 
 /// Service responsible for managing app-resume lock, PIN authentication,
@@ -15,6 +16,7 @@ class AppLockService with WidgetsBindingObserver {
   static const String _keyLockEnabled = 'kioku_app_lock_enabled';
   static const String _keyPinHash = 'kioku_app_lock_pin_hash';
   static const String _keyPinSalt = 'kioku_app_lock_pin_salt';
+  static const String _keyPinLength = 'kioku_app_lock_pin_length';
   static const String _keyGraceSeconds = 'kioku_app_lock_grace_seconds';
   static const String _keyFailedAttempts = 'kioku_app_lock_failed_attempts';
   static const String _keyLockoutUntil = 'kioku_app_lock_lockout_until';
@@ -27,15 +29,18 @@ class AppLockService with WidgetsBindingObserver {
   bool _initialized = false;
   bool _isEnabled = false;
   int _graceSeconds = 0;
+  int? _pinLength;
   DateTime? _backgroundedTime;
   int _failedAttempts = 0;
   DateTime? _lockoutUntil;
 
   final ValueNotifier<bool> isLockedNotifier = ValueNotifier<bool>(false);
+  Future<void> Function()? onLock;
 
   bool get isEnabled => _isEnabled;
   bool get isLocked => isLockedNotifier.value;
   int get graceSeconds => _graceSeconds;
+  int? get pinLength => _pinLength;
   int get failedAttempts => _failedAttempts;
 
   bool get isLockedOut {
@@ -60,6 +65,7 @@ class AppLockService with WidgetsBindingObserver {
     final prefs = await SharedPreferences.getInstance();
     _isEnabled = prefs.getBool(_keyLockEnabled) ?? false;
     _graceSeconds = prefs.getInt(_keyGraceSeconds) ?? 0;
+    _pinLength = prefs.getInt(_keyPinLength);
     _failedAttempts = prefs.getInt(_keyFailedAttempts) ?? 0;
 
     final lockoutEpoch = prefs.getInt(_keyLockoutUntil);
@@ -78,7 +84,25 @@ class AppLockService with WidgetsBindingObserver {
       await prefs.setBool(_keyLockEnabled, false);
     }
 
+    if (_isEnabled) {
+      lock();
+    }
+
     WidgetsBinding.instance.addObserver(this);
+  }
+
+  @visibleForTesting
+  void resetForTesting() {
+    WidgetsBinding.instance.removeObserver(this);
+    _initialized = false;
+    _isEnabled = false;
+    _graceSeconds = 0;
+    _pinLength = null;
+    _backgroundedTime = null;
+    _failedAttempts = 0;
+    _lockoutUntil = null;
+    isLockedNotifier.value = false;
+    onLock = null;
   }
 
   void dispose() {
@@ -106,6 +130,10 @@ class AppLockService with WidgetsBindingObserver {
   void lock() {
     if (_isEnabled) {
       isLockedNotifier.value = true;
+      final cb = onLock;
+      if (cb != null) {
+        cb();
+      }
     }
   }
 
@@ -134,7 +162,9 @@ class AppLockService with WidgetsBindingObserver {
 
     final prefs = await SharedPreferences.getInstance();
     _isEnabled = true;
+    _pinLength = pin.length;
     await prefs.setBool(_keyLockEnabled, true);
+    await prefs.setInt(_keyPinLength, pin.length);
   }
 
   Future<bool> verifyPin(String pin) async {
@@ -183,7 +213,9 @@ class AppLockService with WidgetsBindingObserver {
 
     final prefs = await SharedPreferences.getInstance();
     _isEnabled = false;
+    _pinLength = null;
     await prefs.setBool(_keyLockEnabled, false);
+    await prefs.remove(_keyPinLength);
     await _secureStorage.delete(key: _keyPinHash);
     await _secureStorage.delete(key: _keyPinSalt);
     unlock();
@@ -193,9 +225,47 @@ class AppLockService with WidgetsBindingObserver {
   Future<bool> resetWithRecoveryPhrase({
     required String phrase,
     required String newPin,
+    KeyStore? keyStore,
   }) async {
-    final isValidPhrase = RecoveryService.instance.validatePhrase(phrase);
+    final normalized = phrase.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+    final isValidPhrase = RecoveryService.instance.validatePhrase(normalized);
     if (!isValidPhrase) return false;
+
+    final ks = keyStore ?? KeyStore.instance;
+    bool matchesVault = false;
+    try {
+      final blob = await ks.getRecoveryBlob();
+      if (blob != null) {
+        RecoveryService.instance.recoverMasterKey(
+          phrase: normalized,
+          encryptedMasterKey: blob.encryptedMasterKey,
+          nonce: blob.nonce,
+        );
+        matchesVault = true;
+      } else if (await ks.hasVaultKey()) {
+        final storedPhrase = await ks.getRecoveryPhrase();
+        if (storedPhrase.isNotEmpty) {
+          matchesVault = storedPhrase.trim().toLowerCase() == normalized;
+        } else {
+          final candidateKey = RecoveryService.instance.phraseToKey(normalized);
+          final vaultKey = await ks.getVaultKey();
+          if (candidateKey.length == vaultKey.length) {
+            var diff = 0;
+            for (var i = 0; i < candidateKey.length; i++) {
+              diff |= candidateKey[i] ^ vaultKey[i];
+            }
+            matchesVault = diff == 0;
+          }
+        }
+      } else {
+        await ks.restoreFromRecoveryPhrase(normalized);
+        matchesVault = true;
+      }
+    } catch (_) {
+      return false;
+    }
+
+    if (!matchesVault) return false;
 
     _failedAttempts = 0;
     _lockoutUntil = null;

@@ -125,8 +125,12 @@ class MemoryCard extends ConsumerWidget {
     String? headline;
     if (item.caption != null && item.caption!.trim().isNotEmpty) {
       headline = item.caption!.trim();
+    } else if (item.captionDecryptFailed) {
+      headline = 'Unable to decrypt caption';
     } else if (item.story != null && item.story!.trim().isNotEmpty) {
       headline = item.story!.trim().split('\n').first;
+    } else if (item.storyDecryptFailed) {
+      headline = 'Unable to decrypt story';
     }
 
     // Effective date formatted

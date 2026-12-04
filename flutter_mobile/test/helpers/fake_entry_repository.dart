@@ -81,8 +81,28 @@ class FakeEntryRepository implements EntryRepository {
   @override
   Stream<List<DiaryEntry>> watchEntries({String? albumId, int limit = 40, EntryCursor? after}) async* {
     List<DiaryEntry> getFiltered(List<DiaryEntry> all) {
-      var f = albumId == null ? all : all.where((e) => e.albumId == albumId).toList();
-      f.sort((a, b) => b.effectiveDate.compareTo(a.effectiveDate));
+      var f = albumId == null ? all.toList() : all.where((e) => e.albumId == albumId).toList();
+      f.sort((a, b) {
+        final da = EntryCursor.fromEntry(a).effectiveDateString;
+        final db = EntryCursor.fromEntry(b).effectiveDateString;
+        final cmpDate = db.compareTo(da);
+        if (cmpDate != 0) return cmpDate;
+        final cmpAdded = b.addedAt.compareTo(a.addedAt);
+        if (cmpAdded != 0) return cmpAdded;
+        return b.id.compareTo(a.id);
+      });
+      if (after != null) {
+        f = f.where((e) {
+          final c = EntryCursor.fromEntry(e);
+          final cmpDate = c.effectiveDateString.compareTo(after.effectiveDateString);
+          if (cmpDate < 0) return true;
+          if (cmpDate > 0) return false;
+          final cmpAdded = c.addedAt.compareTo(after.addedAt);
+          if (cmpAdded < 0) return true;
+          if (cmpAdded > 0) return false;
+          return c.id.compareTo(after.id) < 0;
+        }).toList();
+      }
       return f.take(limit).toList();
     }
     yield getFiltered(entries);

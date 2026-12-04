@@ -37,6 +37,7 @@ void main() async {
     };
 
     await VideoPlayerScreen.sweepStaleTempVideos();
+    AppLockService.instance.onLock = VideoPlayerScreen.sweepStaleTempVideos;
     await AppLockService.instance.init();
     try {
       await KeyStore.instance.initialize();

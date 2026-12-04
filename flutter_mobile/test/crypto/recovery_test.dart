@@ -1,8 +1,11 @@
 import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../helpers/sodium_test_helper.dart';
 import 'package:flutter_mobile/core/crypto/crypto_core.dart';
+import 'package:flutter_mobile/core/crypto/encrypted_envelope.dart';
 import 'package:flutter_mobile/core/crypto/key_store.dart';
 import 'package:flutter_mobile/core/crypto/recovery_service.dart';
 
@@ -159,6 +162,46 @@ void main() {
       );
       expect(decrypted['title'], equals('Kyoto Trip'));
       expect(decrypted['count'], equals(42));
+    });
+
+    test('Empty secure storage with existing encrypted data rejects wrong phrase with no side effects', () async {
+      final storage = InMemorySecureStorage();
+      final tempDir = await Directory.systemTemp.createTemp('kioku_rec_test_');
+      try {
+        final mediaDir = Directory('${tempDir.path}/vault/media')..createSync(recursive: true);
+        final realPhrase = RecoveryService.instance.generateRecoveryPhrase();
+        final realKey = RecoveryService.instance.phraseToKey(realPhrase);
+        final encFile = File('${mediaDir.path}/entry_1.enc');
+        await EncryptedEnvelopeV2.encryptStreamToFile(
+          inputStream: Stream.value(Uint8List.fromList([1, 2, 3, 4, 5])),
+          destinationFile: encFile,
+          vaultKey: realKey,
+        );
+
+        final keyStore = KeyStore(
+          storage: storage,
+          kiokuDirProvider: () async => tempDir,
+        );
+        expect(await keyStore.checkNeedsRecovery(), isTrue);
+
+        final wrongPhrase = RecoveryService.instance.generateRecoveryPhrase();
+        await expectLater(
+          () => keyStore.restoreFromRecoveryPhrase(wrongPhrase),
+          throwsA(isA<VaultDecryptionException>()),
+        );
+
+        // Side-effect check: storage must remain empty and keyStore must still need recovery
+        expect(await storage.readAll(), isEmpty);
+        expect(await keyStore.hasMasterKey(), isFalse);
+        expect(keyStore.needsRecovery, isTrue);
+
+        // Correct phrase succeeds
+        await keyStore.restoreFromRecoveryPhrase(realPhrase);
+        expect(await keyStore.hasMasterKey(), isTrue);
+        expect(keyStore.needsRecovery, isFalse);
+      } finally {
+        if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+      }
     });
   });
 }

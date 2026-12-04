@@ -28,6 +28,29 @@ class AlbumDetailScreen extends ConsumerStatefulWidget {
 }
 
 class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
+  final _scrollController = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollController.addListener(_onScroll);
+  }
+
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    final pos = _scrollController.position;
+    if (pos.pixels >= pos.maxScrollExtent - 400) {
+      ref.read(paginatedEntriesPagerProvider(widget.albumId).notifier).loadMore();
+    }
+  }
+
+  @override
+  void dispose() {
+    _scrollController.removeListener(_onScroll);
+    _scrollController.dispose();
+    super.dispose();
+  }
+
   Future<void> _renameAlbum(BuildContext context, WidgetRef ref, Album album) async {
     final colors = context.kiokuColors;
     final typography = Theme.of(context).textTheme;
@@ -235,8 +258,9 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
       orElse: () => widget.album ?? Album(id: widget.albumId, name: 'Album'),
     );
 
-    final entriesAsync = ref.watch(diaryEntriesProvider(widget.albumId));
+    final entriesAsync = ref.watch(paginatedEntriesProvider(widget.albumId));
     final entries = entriesAsync.valueOrNull ?? [];
+    final pagerState = ref.watch(paginatedEntriesPagerProvider(widget.albumId));
     final needsDetailsCount = ref.watch(needsDetailsCountProvider(widget.albumId)).valueOrNull ?? 0;
 
     final coverAsync = ref.watch(albumCoverProvider(widget.albumId));
@@ -252,12 +276,14 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
         top: false,
         child: RefreshIndicator(
           onRefresh: () async {
+            ref.read(paginatedEntriesPagerProvider(widget.albumId).notifier).reset();
             ref.invalidate(diaryEntriesProvider(widget.albumId));
             ref.invalidate(albumCoverProvider(widget.albumId));
             await ref.read(diaryEntriesProvider(widget.albumId).future);
           },
           color: colors.primary,
           child: CustomScrollView(
+            controller: _scrollController,
             physics: const AlwaysScrollableScrollPhysics(),
             slivers: [
               SliverAppBar(
@@ -520,6 +546,13 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
                       },
                       childCount: entries.length,
                     ),
+                  ),
+                ),
+              if (pagerState.isLoadingMore)
+                const SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(vertical: 16),
+                    child: Center(child: CircularProgressIndicator()),
                   ),
                 ),
             ],

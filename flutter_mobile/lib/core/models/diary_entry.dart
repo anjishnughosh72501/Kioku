@@ -13,6 +13,8 @@ class DiaryEntry {
   final String? caption; // decrypted
   final String? story; // decrypted
   final bool needsDetails;
+  final bool captionDecryptFailed;
+  final bool storyDecryptFailed;
 
   const DiaryEntry({
     required this.id,
@@ -29,7 +31,11 @@ class DiaryEntry {
     this.caption,
     this.story,
     this.needsDetails = false,
+    this.captionDecryptFailed = false,
+    this.storyDecryptFailed = false,
   });
+
+  bool get hasDecryptError => captionDecryptFailed || storyDecryptFailed;
 
   DateTime? get diaryDateTime {
     if (diaryDate == null) return null;
@@ -61,6 +67,8 @@ class DiaryEntry {
     String? caption,
     String? story,
     bool? needsDetails,
+    bool? captionDecryptFailed,
+    bool? storyDecryptFailed,
   }) {
     return DiaryEntry(
       id: id ?? this.id,
@@ -77,6 +85,8 @@ class DiaryEntry {
       caption: caption ?? this.caption,
       story: story ?? this.story,
       needsDetails: needsDetails ?? this.needsDetails,
+      captionDecryptFailed: captionDecryptFailed ?? this.captionDecryptFailed,
+      storyDecryptFailed: storyDecryptFailed ?? this.storyDecryptFailed,
     );
   }
 }

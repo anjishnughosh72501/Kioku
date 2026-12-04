@@ -448,7 +448,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       style: TextStyle(color: colors.inkMuted, fontSize: 12),
                     ),
                     trailing: const Icon(Icons.chevron_right_rounded),
-                    onTap: () => context.push('/recovery'),
+                    onTap: () => context.push('/recovery-reveal'),
                   ),
                 ],
               ),

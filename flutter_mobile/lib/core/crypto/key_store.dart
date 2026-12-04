@@ -5,6 +5,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'crypto_core.dart';
+import 'encrypted_envelope.dart';
 import 'recovery_service.dart';
 
 class VaultRecoveryRequiredException implements Exception {
@@ -125,12 +126,18 @@ class InMemorySecureStorage implements ISecureStorageProvider {
 }
 
 class KeyStore {
-  KeyStore({ISecureStorageProvider? storage})
-      : _storage = storage ?? FlutterSecureStorageWrapper();
+  KeyStore({
+    ISecureStorageProvider? storage,
+    Future<Directory> Function()? kiokuDirProvider,
+    this.verifyKeyAgainstVault,
+  })  : _storage = storage ?? FlutterSecureStorageWrapper(),
+        _kiokuDirProvider = kiokuDirProvider;
 
   static KeyStore instance = KeyStore();
 
   final ISecureStorageProvider _storage;
+  final Future<Directory> Function()? _kiokuDirProvider;
+  Future<bool> Function(Uint8List candidateKey)? verifyKeyAgainstVault;
 
   static const _kVaultKey = 'kioku_sec_master_key';
   static const _kLegacyMasterKey = 'kioku_sec_vault_key';
@@ -205,15 +212,15 @@ class KeyStore {
 
     // 3. Check physical directory on disk
     try {
-      final appDocs = await getApplicationDocumentsDirectory();
-      final dir = Directory('${appDocs.path}/Kioku/vault');
+      final kiokuDir = await _getKiokuDir();
+      final dir = Directory('${kiokuDir.path}/vault');
       if (dir.existsSync()) {
-        final contents = dir.listSync();
-        if (contents.isNotEmpty) {
+        final contents = dir.listSync(recursive: true);
+        if (contents.whereType<File>().isNotEmpty) {
           return true;
         }
       }
-      final oldDir = Directory('${appDocs.path}/Kioku/Albums');
+      final oldDir = Directory('${kiokuDir.path}/Albums');
       if (oldDir.existsSync()) {
         final contents = oldDir.listSync();
         if (contents.isNotEmpty) {
@@ -223,6 +230,38 @@ class KeyStore {
     } catch (_) {}
 
     return false;
+  }
+
+  Future<Directory> _getKiokuDir() async {
+    if (_kiokuDirProvider != null) {
+      return _kiokuDirProvider();
+    }
+    final appDocs = await getApplicationDocumentsDirectory();
+    return Directory('${appDocs.path}/Kioku');
+  }
+
+  Future<bool> _verifyCandidateKeyOnDisk(Uint8List candidateKey) async {
+    if (verifyKeyAgainstVault != null) {
+      return await verifyKeyAgainstVault!(candidateKey);
+    }
+    try {
+      final kiokuDir = await _getKiokuDir();
+      final vaultDir = Directory('${kiokuDir.path}/vault');
+      if (!vaultDir.existsSync()) return true;
+      final encFiles = vaultDir
+          .listSync(recursive: true)
+          .whereType<File>()
+          .where((f) => f.path.endsWith('.enc'))
+          .toList();
+      if (encFiles.isEmpty) return true;
+      await EncryptedEnvelopeV2.decryptToMemory(
+        sourceFile: encFiles.first,
+        vaultKey: candidateKey,
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// Initialize keystore: generates vaultKey if not present.
@@ -367,6 +406,10 @@ class KeyStore {
       }
     } else {
       recoveredKey = recoveryKey;
+      final verified = await _verifyCandidateKeyOnDisk(recoveredKey);
+      if (!verified) {
+        throw const VaultDecryptionException();
+      }
     }
 
     await _storage.write(key: _kVaultKey, value: base64Encode(recoveredKey));

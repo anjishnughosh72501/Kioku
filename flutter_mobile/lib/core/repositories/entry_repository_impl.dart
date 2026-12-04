@@ -25,6 +25,7 @@ class EntryRepositoryImpl implements EntryRepository {
   final AppDatabase _db;
   final KeyStore _keyStore;
   final Directory? _customRootDir;
+  final Directory? _customVideoCacheDir;
 
   final ByteBudgetLruCache _thumbCache;
   final ByteBudgetLruCache _mediaCache;
@@ -33,13 +34,20 @@ class EntryRepositoryImpl implements EntryRepository {
     required AppDatabase database,
     KeyStore? keyStore,
     Directory? customRootDir,
+    Directory? customVideoCacheDir,
     int maxThumbCacheBytes = 25 * 1024 * 1024,
     int maxMediaCacheBytes = 50 * 1024 * 1024,
   })  : _db = database,
         _keyStore = keyStore ?? KeyStore.instance,
         _customRootDir = customRootDir,
+        _customVideoCacheDir = customVideoCacheDir,
         _thumbCache = ByteBudgetLruCache(maxBytes: maxThumbCacheBytes),
         _mediaCache = ByteBudgetLruCache(maxBytes: maxMediaCacheBytes);
+
+  static Future<Directory> defaultVideoCacheDir() async {
+    final temp = await getTemporaryDirectory();
+    return Directory(p.join(temp.path, 'kioku_video_cache'));
+  }
 
   Future<Directory> _getKiokuDir() async {
     final customDir = _customRootDir;
@@ -464,13 +472,35 @@ class EntryRepositoryImpl implements EntryRepository {
   Future<void> updateDetails(String id, EntryDetails details) async {
     final vaultKey = await _keyStore.getVaultKey();
 
+    final existing = await (_db.select(_db.entries)
+          ..where((tbl) => tbl.id.equals(id)))
+        .getSingleOrNull();
+
+    bool preserveCaption = false;
+    if (existing?.captionEnc != null) {
+      try {
+        CryptoCore.instance.decryptText(existing!.captionEnc!, vaultKey);
+      } catch (_) {
+        preserveCaption = true;
+      }
+    }
+
+    bool preserveStory = false;
+    if (existing?.storyEnc != null) {
+      try {
+        CryptoCore.instance.decryptText(existing!.storyEnc!, vaultKey);
+      } catch (_) {
+        preserveStory = true;
+      }
+    }
+
     Uint8List? captionEnc;
-    if (details.caption != null && details.caption!.trim().isNotEmpty) {
+    if (!preserveCaption && details.caption != null && details.caption!.trim().isNotEmpty) {
       captionEnc = CryptoCore.instance.encryptText(details.caption!.trim(), vaultKey);
     }
 
     Uint8List? storyEnc;
-    if (details.story != null && details.story!.trim().isNotEmpty) {
+    if (!preserveStory && details.story != null && details.story!.trim().isNotEmpty) {
       storyEnc = CryptoCore.instance.encryptText(details.story!.trim(), vaultKey);
     }
 
@@ -478,8 +508,8 @@ class EntryRepositoryImpl implements EntryRepository {
     await update.write(
       EntriesCompanion(
         diaryDate: Value(details.diaryDateString),
-        captionEnc: Value(captionEnc),
-        storyEnc: Value(storyEnc),
+        captionEnc: preserveCaption ? const Value.absent() : Value(captionEnc),
+        storyEnc: preserveStory ? const Value.absent() : Value(storyEnc),
         needsDetails: const Value(0),
       ),
     );
@@ -631,12 +661,12 @@ class EntryRepositoryImpl implements EntryRepository {
     if (!await mediaFile.exists()) {
       throw StateError('Media file not found at ${mediaFile.path}');
     }
-    final tempDir = Directory(p.join(kiokuDir.path, 'temp'));
+    final tempDir = _customVideoCacheDir ?? await defaultVideoCacheDir();
     if (!await tempDir.exists()) {
       await tempDir.create(recursive: true);
     }
     final ext = p.extension(entry.fileName).isEmpty ? '.mp4' : p.extension(entry.fileName);
-    final tempFile = File(p.join(tempDir.path, '${id}_decrypted$ext'));
+    final tempFile = File(p.join(tempDir.path, 'dec_$id$ext'));
     return await EncryptedEnvelopeV2.decryptToTempFile(
       sourceFile: mediaFile,
       tempDestinationFile: tempFile,
@@ -727,17 +757,23 @@ class EntryRepositoryImpl implements EntryRepository {
 
   DiaryEntry _mapEntryDataToDiaryEntry(EntryRow row, Uint8List vaultKey) {
     String? caption;
+    bool captionDecryptFailed = false;
     if (row.captionEnc != null) {
       try {
         caption = CryptoCore.instance.decryptText(row.captionEnc!, vaultKey);
-      } catch (_) {}
+      } catch (_) {
+        captionDecryptFailed = true;
+      }
     }
 
     String? story;
+    bool storyDecryptFailed = false;
     if (row.storyEnc != null) {
       try {
         story = CryptoCore.instance.decryptText(row.storyEnc!, vaultKey);
-      } catch (_) {}
+      } catch (_) {
+        storyDecryptFailed = true;
+      }
     }
 
     return DiaryEntry(
@@ -755,24 +791,32 @@ class EntryRepositoryImpl implements EntryRepository {
       caption: caption,
       story: story,
       needsDetails: row.needsDetails == 1,
+      captionDecryptFailed: captionDecryptFailed,
+      storyDecryptFailed: storyDecryptFailed,
     );
   }
 
   DiaryEntry _mapCustomRowToDiaryEntry(QueryRow r, Uint8List vaultKey) {
     final captionEnc = r.readNullable<Uint8List>('caption_enc');
     String? caption;
+    bool captionDecryptFailed = false;
     if (captionEnc != null) {
       try {
         caption = CryptoCore.instance.decryptText(captionEnc, vaultKey);
-      } catch (_) {}
+      } catch (_) {
+        captionDecryptFailed = true;
+      }
     }
 
     final storyEnc = r.readNullable<Uint8List>('story_enc');
     String? story;
+    bool storyDecryptFailed = false;
     if (storyEnc != null) {
       try {
         story = CryptoCore.instance.decryptText(storyEnc, vaultKey);
-      } catch (_) {}
+      } catch (_) {
+        storyDecryptFailed = true;
+      }
     }
 
     return DiaryEntry(
@@ -790,6 +834,8 @@ class EntryRepositoryImpl implements EntryRepository {
       caption: caption,
       story: story,
       needsDetails: (r.read<int>('needs_details')) == 1,
+      captionDecryptFailed: captionDecryptFailed,
+      storyDecryptFailed: storyDecryptFailed,
     );
   }
 

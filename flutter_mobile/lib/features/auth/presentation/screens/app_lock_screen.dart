@@ -1,8 +1,10 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_mobile/core/services/app_lock_service.dart';
 
-/// Wraps the root app widget and presents an AppLockScreen overlay whenever locked.
+/// Wraps the root app widget and presents an AppLockScreen route above all content whenever locked.
 class AppLockGate extends StatelessWidget {
   final Widget child;
 
@@ -15,12 +17,24 @@ class AppLockGate extends StatelessWidget {
       builder: (context, isLocked, _) {
         return Stack(
           children: [
-            child,
+            ExcludeSemantics(
+              excluding: isLocked,
+              child: IgnorePointer(
+                ignoring: isLocked,
+                child: child,
+              ),
+            ),
             if (isLocked)
-              const Positioned.fill(
-                child: Material(
-                  color: Colors.transparent,
-                  child: AppLockScreen(),
+              Positioned.fill(
+                child: PopScope(
+                  canPop: false,
+                  child: HeroControllerScope.none(
+                    child: Navigator(
+                      onGenerateRoute: (_) => MaterialPageRoute<void>(
+                        builder: (_) => const AppLockScreen(),
+                      ),
+                    ),
+                  ),
                 ),
               ),
           ],
@@ -51,14 +65,18 @@ class _AppLockScreenState extends State<AppLockScreen> {
       setState(() => _hasError = true);
       return;
     }
-    if (_pin.length >= 6 || _isChecking) return;
+    final expectedLen = AppLockService.instance.pinLength;
+    final maxLen = expectedLen ?? 6;
+    if (_pin.length >= maxLen || _isChecking) return;
     HapticFeedback.lightImpact();
     setState(() {
       _hasError = false;
       _pin += digit;
     });
 
-    if (_pin.length >= 4) {
+    if (expectedLen != null && _pin.length == expectedLen) {
+      _checkPin();
+    } else if (expectedLen == null && _pin.length == 6) {
       _checkPin();
     }
   }
@@ -73,6 +91,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
   }
 
   Future<void> _checkPin() async {
+    if (_pin.length < 4 || _isChecking) return;
     setState(() => _isChecking = true);
     final success = await AppLockService.instance.verifyPin(_pin);
     if (!mounted) return;
@@ -80,7 +99,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
 
     if (success) {
       HapticFeedback.mediumImpact();
-    } else if (_pin.length == 6 || _pin.length == 4) {
+    } else {
       HapticFeedback.heavyImpact();
       setState(() {
         _hasError = true;
@@ -192,7 +211,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
                           Navigator.pop(ctx);
                         } else {
                           setModalState(() {
-                            errorMsg = 'Invalid 24-word recovery phrase. Please check your backup.';
+                            errorMsg = 'Recovery phrase is invalid or does not match this vault.';
                           });
                         }
                       },
@@ -213,10 +232,12 @@ class _AppLockScreenState extends State<AppLockScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final bg = isDark ? const Color(0xFF141916) : const Color(0xFFF6F3EE);
     final fg = isDark ? Colors.white : const Color(0xFF2C241E);
+    final expectedLen = AppLockService.instance.pinLength;
+    final dotCount = expectedLen ?? math.max(4, _pin.length);
 
-    return Container(
-      color: bg,
-      child: SafeArea(
+    return Scaffold(
+      backgroundColor: bg,
+      body: SafeArea(
         child: Column(
           children: [
             const Spacer(),
@@ -253,7 +274,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
             // Pin indicators
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
-              children: List.generate(4, (index) {
+              children: List.generate(dotCount, (index) {
                 final filled = index < _pin.length;
                 return AnimatedContainer(
                   duration: const Duration(milliseconds: 200),
@@ -291,12 +312,24 @@ class _AppLockScreenState extends State<AppLockScreen> {
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                       children: [
-                        const SizedBox(width: 72, height: 72),
+                        if (expectedLen == null && _pin.length >= 4)
+                          SizedBox(
+                            width: 72,
+                            height: 72,
+                            child: IconButton(
+                              tooltip: 'Submit PIN',
+                              icon: const Icon(Icons.check_circle_rounded, color: _terracotta, size: 32),
+                              onPressed: _checkPin,
+                            ),
+                          )
+                        else
+                          const SizedBox(width: 72, height: 72),
                         _buildKey('0', fg, isDark),
                         SizedBox(
                           width: 72,
                           height: 72,
                           child: IconButton(
+                            tooltip: 'Backspace',
                             icon: Icon(Icons.backspace_outlined, color: fg),
                             onPressed: _onBackspace,
                           ),

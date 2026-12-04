@@ -10,6 +10,8 @@ import 'core/models/album.dart';
 import 'core/models/diary_entry.dart';
 import 'features/albums/presentation/screens/fill_in_details_screen.dart';
 import 'features/auth/presentation/screens/recovery_key_screen.dart';
+import 'features/auth/presentation/screens/recovery_phrase_reveal_screen.dart';
+import 'features/auth/presentation/screens/recovery_setup_screen.dart';
 import 'features/auth/presentation/screens/splash_screen.dart';
 import 'features/auth/presentation/screens/onboarding_screen.dart';
 import 'features/feed/presentation/screens/feed_screen.dart';
@@ -34,6 +36,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     redirect: (context, state) {
       final isSplash = state.matchedLocation == '/splash';
       final isRecovery = state.matchedLocation == '/recovery';
+      final isRecoverySetup = state.matchedLocation == '/recovery-setup';
       final isOnboarding = state.matchedLocation == '/onboarding';
 
       if (KeyStore.instance.needsRecovery) {
@@ -44,7 +47,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         return '/';
       }
 
-      if (isSplash || isOnboarding) {
+      if (isSplash || isOnboarding || isRecoverySetup) {
         return null;
       }
 
@@ -56,6 +59,20 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         name: 'recovery',
         pageBuilder: (context, state) => const NoTransitionPage(
           child: RecoveryKeyScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/recovery-reveal',
+        name: 'recovery-reveal',
+        pageBuilder: (context, state) => const NoTransitionPage(
+          child: RecoveryPhraseRevealScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/recovery-setup',
+        name: 'recovery-setup',
+        pageBuilder: (context, state) => const NoTransitionPage(
+          child: RecoverySetupScreen(),
         ),
       ),
       GoRoute(

@@ -9,11 +9,11 @@ import 'package:go_router/go_router.dart';
 import 'package:video_player/video_player.dart';
 import 'package:chewie/chewie.dart';
 import 'package:share_plus/share_plus.dart';
-import 'package:path_provider/path_provider.dart';
 
 import 'package:flutter_mobile/core/models/diary_entry.dart';
 import 'package:flutter_mobile/core/models/entry_details.dart';
 import 'package:flutter_mobile/core/providers.dart';
+import 'package:flutter_mobile/core/repositories/entry_repository_impl.dart';
 import 'package:flutter_mobile/core/theme/index.dart';
 import 'package:flutter_mobile/core/utils/secure_delete.dart';
 import 'package:flutter_mobile/features/media_viewer/presentation/widgets/edit_details_sheet.dart';
@@ -26,14 +26,20 @@ class VideoPlayerScreen extends ConsumerStatefulWidget {
 
   static Future<void> sweepStaleTempVideos([Directory? targetDir]) async {
     try {
-      final tempDir = targetDir ?? await getTemporaryDirectory();
-      if (!tempDir.existsSync()) return;
-      final entities = tempDir.listSync();
+      final cacheDir = targetDir ?? await EntryRepositoryImpl.defaultVideoCacheDir();
+      if (!cacheDir.existsSync()) return;
+      final isDedicatedCache = cacheDir.uri.pathSegments
+          .where((s) => s.isNotEmpty)
+          .lastOrNull == 'kioku_video_cache';
+      final entities = cacheDir.listSync();
       for (final entity in entities) {
-        if (entity is File && entity.path.contains('dec_') && entity.path.endsWith('.mp4')) {
-          try {
-            SecureDelete.secureDeleteFileSync(entity);
-          } catch (_) {}
+        if (entity is File) {
+          final name = entity.uri.pathSegments.last;
+          if (isDedicatedCache || name.startsWith('dec_')) {
+            try {
+              SecureDelete.secureDeleteFileSync(entity);
+            } catch (_) {}
+          }
         }
       }
     } catch (_) {}
@@ -190,6 +196,8 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
       context,
       entryId: widget.mediaId,
       initialDetails: initialDetails,
+      captionLocked: entry?.captionDecryptFailed ?? false,
+      storyLocked: entry?.storyDecryptFailed ?? false,
     );
 
     if (!mounted) return;

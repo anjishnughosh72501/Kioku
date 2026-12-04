@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_mobile/core/crypto/crypto_core.dart';
+import 'package:flutter_mobile/core/crypto/key_store.dart';
 import 'package:flutter_mobile/core/crypto/recovery_service.dart';
 import 'package:flutter_mobile/core/services/app_lock_service.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -140,11 +141,26 @@ void main() {
       expect(ok, isTrue);
       expect(lockService.isLocked, isFalse);
 
-      // Reset with recovery phrase
-      final phrase = RecoveryService.instance.generateRecoveryPhrase();
-      final resetOk = await lockService.resetWithRecoveryPhrase(
-        phrase: phrase,
+      // Initialize a vault so recovery phrase verification has a real vault
+      final storage = InMemorySecureStorage();
+      final ks = KeyStore(storage: storage);
+      await ks.initialize();
+      final vaultPhrase = await ks.getRecoveryPhrase();
+
+      // Wrong recovery phrase must be rejected
+      final wrongPhrase = RecoveryService.instance.generateRecoveryPhrase();
+      final wrongResetOk = await lockService.resetWithRecoveryPhrase(
+        phrase: wrongPhrase,
         newPin: '5678',
+        keyStore: ks,
+      );
+      expect(wrongResetOk, isFalse);
+
+      // Correct recovery phrase resets PIN
+      final resetOk = await lockService.resetWithRecoveryPhrase(
+        phrase: vaultPhrase,
+        newPin: '5678',
+        keyStore: ks,
       );
       expect(resetOk, isTrue);
 

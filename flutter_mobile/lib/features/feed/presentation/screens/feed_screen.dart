@@ -41,6 +41,7 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
   @override
   void initState() {
     super.initState();
+    _scrollController.addListener(_onScroll);
     SharedPreferences.getInstance().then((prefs) {
       final hasPrompted = prefs.getBool('kioku_username_prompted') ?? false;
       if (!hasPrompted) {
@@ -53,8 +54,18 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
     });
   }
 
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    final pos = _scrollController.position;
+    if (pos.pixels >= pos.maxScrollExtent - 400) {
+      final activeAlbumId = ref.read(activeAlbumProvider);
+      ref.read(paginatedEntriesPagerProvider(activeAlbumId).notifier).loadMore();
+    }
+  }
+
   @override
   void dispose() {
+    _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
     super.dispose();
   }
@@ -98,7 +109,8 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
     final colors = context.kiokuColors;
     final typography = Theme.of(context).textTheme;
     final activeAlbumId = ref.watch(activeAlbumProvider);
-    final entriesAsync = ref.watch(diaryEntriesProvider(activeAlbumId));
+    final entriesAsync = ref.watch(paginatedEntriesProvider(activeAlbumId));
+    final pagerState = ref.watch(paginatedEntriesPagerProvider(activeAlbumId));
 
     return Scaffold(
       backgroundColor: colors.background,
@@ -106,6 +118,7 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
         bottom: false,
         child: RefreshIndicator(
           onRefresh: () async {
+            ref.read(paginatedEntriesPagerProvider(activeAlbumId).notifier).reset();
             ref.invalidate(diaryEntriesProvider(activeAlbumId));
           },
           color: colors.primary,
@@ -132,6 +145,13 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
                 ),
               ),
               ..._buildFeedSlivers(entriesAsync, colors, typography),
+              if (pagerState.isLoadingMore)
+                const SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(vertical: 16),
+                    child: Center(child: CircularProgressIndicator()),
+                  ),
+                ),
             ],
           ),
         ),
