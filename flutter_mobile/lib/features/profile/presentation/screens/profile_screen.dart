@@ -1,12 +1,20 @@
 /// ProfileScreen — Diary settings, theme, local identity, app lock, and legal info.
 library;
 
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:path/path.dart' as p;
 
+import 'package:flutter_mobile/core/crypto/key_store.dart';
+import 'package:flutter_mobile/core/crypto/recovery_service.dart';
+import 'package:flutter_mobile/core/providers.dart';
 import 'package:flutter_mobile/core/services/app_lock_service.dart';
+import 'package:flutter_mobile/core/services/backup_service.dart';
 import 'package:flutter_mobile/core/services/error_reporter.dart';
 import 'package:flutter_mobile/core/services/local_settings_service.dart';
 import 'package:flutter_mobile/core/theme/index.dart';
@@ -148,6 +156,262 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   setDialogState(() => error = 'Incorrect PIN');
                 }
               },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<String?> _promptRecoveryPhraseDialog(
+    BuildContext context,
+    AppColors colors, {
+    required String title,
+    required String description,
+  }) async {
+    final controller = TextEditingController();
+    String? error;
+    return showDialog<String>(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          backgroundColor: colors.surfaceContainer,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppTheme.radiusCard)),
+          title: Text(title, style: TextStyle(color: colors.ink)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(description, style: TextStyle(color: colors.inkMuted, fontSize: 13)),
+              const SizedBox(height: 12),
+              TextField(
+                controller: controller,
+                maxLines: 3,
+                autocorrect: false,
+                enableSuggestions: false,
+                decoration: const InputDecoration(
+                  labelText: '24-word recovery phrase',
+                  hintText: 'word1 word2 ... word24',
+                ),
+              ),
+              if (error != null) ...[
+                const SizedBox(height: 8),
+                Text(error!, style: const TextStyle(color: Colors.redAccent, fontSize: 12)),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogCtx),
+              child: Text('Cancel', style: TextStyle(color: colors.inkMuted)),
+            ),
+            ClayButton(
+              label: 'Continue',
+              variant: ClayButtonVariant.primary,
+              onPressed: () {
+                final phrase = controller.text.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+                if (!RecoveryService.instance.validatePhrase(phrase)) {
+                  setDialogState(() => error = 'Enter a valid 24-word BIP-39 recovery phrase.');
+                  return;
+                }
+                Navigator.pop(dialogCtx, phrase);
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _handleExportBackup(BuildContext context, AppColors colors) async {
+    String? phrase = await KeyStore.instance.getRecoveryPhrase();
+    if (phrase == null || !RecoveryService.instance.validatePhrase(phrase)) {
+      if (!context.mounted) return;
+      phrase = await _promptRecoveryPhraseDialog(
+        context,
+        colors,
+        title: 'Encrypt Backup',
+        description: 'Enter your 24-word recovery phrase to encrypt the backup.',
+      );
+      if (phrase == null) return;
+    }
+
+    final dirPath = await FilePicker.platform.getDirectoryPath(
+      dialogTitle: 'Choose backup destination folder',
+    );
+    if (dirPath == null || !context.mounted) return;
+
+    final stamp = DateTime.now().toIso8601String().replaceAll(':', '-').split('.').first;
+    final destFile = File(p.join(dirPath, 'kioku-backup-$stamp.kiokubak'));
+    final cancelToken = BackupCancelToken();
+    final progressNotifier = ValueNotifier<BackupProgress>(
+      const BackupProgress(
+        stage: 'preparing',
+        completedItems: 0,
+        totalItems: 0,
+        bytesProcessed: 0,
+        totalBytes: 0,
+      ),
+    );
+
+    if (!context.mounted) return;
+    _showProgressDialog(context, colors, 'Exporting Backup', progressNotifier, cancelToken);
+
+    try {
+      final result = await ref.read(backupServiceProvider).exportBackup(
+            destinationFile: destFile,
+            recoveryPhrase: phrase,
+            cancelToken: cancelToken,
+            onProgress: (p) => progressNotifier.value = p,
+          );
+      if (!context.mounted) return;
+      Navigator.of(context, rootNavigator: true).pop();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Backup exported (${result.albumCount} albums, ${result.entryCount} entries).',
+          ),
+        ),
+      );
+    } on BackupCancelledException {
+      if (!context.mounted) return;
+      Navigator.of(context, rootNavigator: true).pop();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Backup export cancelled.')),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      Navigator.of(context, rootNavigator: true).pop();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Backup export failed. Please check available storage.')),
+      );
+    } finally {
+      progressNotifier.dispose();
+    }
+  }
+
+  Future<void> _handleRestoreBackup(BuildContext context, AppColors colors) async {
+    final picked = await FilePicker.platform.pickFiles(
+      type: FileType.any,
+      dialogTitle: 'Select Kioku backup file',
+    );
+    final path = picked?.files.single.path;
+    if (path == null || !context.mounted) return;
+
+    final phrase = await _promptRecoveryPhraseDialog(
+      context,
+      colors,
+      title: 'Restore From Backup',
+      description:
+          'Enter the 24-word recovery phrase used to create this backup. The archive will be fully verified before any local data is replaced.',
+    );
+    if (phrase == null || !context.mounted) return;
+
+    final cancelToken = BackupCancelToken();
+    final progressNotifier = ValueNotifier<BackupProgress>(
+      const BackupProgress(
+        stage: 'restoring',
+        completedItems: 0,
+        totalItems: 0,
+        bytesProcessed: 0,
+        totalBytes: 0,
+      ),
+    );
+
+    _showProgressDialog(context, colors, 'Restoring Backup', progressNotifier, cancelToken);
+
+    try {
+      final result = await ref.read(backupServiceProvider).restoreBackup(
+            backupFile: File(path),
+            recoveryPhrase: phrase,
+            cancelToken: cancelToken,
+            onProgress: (p) => progressNotifier.value = p,
+          );
+      ref.invalidate(albumsProvider);
+      ref.invalidate(diaryEntriesProvider);
+      if (!context.mounted) return;
+      Navigator.of(context, rootNavigator: true).pop();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Restored ${result.albumCount} albums and ${result.entryCount} entries.',
+          ),
+        ),
+      );
+    } on BackupCancelledException {
+      if (!context.mounted) return;
+      Navigator.of(context, rootNavigator: true).pop();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Restore cancelled. Existing data was not changed.')),
+      );
+    } on BackupAuthException {
+      if (!context.mounted) return;
+      Navigator.of(context, rootNavigator: true).pop();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Incorrect recovery phrase for this backup. Existing data was not changed.'),
+        ),
+      );
+    } on BackupFormatException {
+      if (!context.mounted) return;
+      Navigator.of(context, rootNavigator: true).pop();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Backup file is invalid or corrupted. Existing data was not changed.'),
+        ),
+      );
+    } catch (_) {
+      if (!context.mounted) return;
+      Navigator.of(context, rootNavigator: true).pop();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Restore failed. Existing data was not changed.'),
+        ),
+      );
+    } finally {
+      progressNotifier.dispose();
+    }
+  }
+
+  void _showProgressDialog(
+    BuildContext context,
+    AppColors colors,
+    String title,
+    ValueNotifier<BackupProgress> progressNotifier,
+    BackupCancelToken cancelToken,
+  ) {
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogCtx) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          backgroundColor: colors.surfaceContainer,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppTheme.radiusCard)),
+          title: Text(title, style: TextStyle(color: colors.ink)),
+          content: ValueListenableBuilder<BackupProgress>(
+            valueListenable: progressNotifier,
+            builder: (_, progress, __) => Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                LinearProgressIndicator(
+                  value: progress.totalItems > 0 ? progress.fraction : null,
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  progress.totalItems > 0
+                      ? '${progress.stage}: ${progress.completedItems} / ${progress.totalItems} files'
+                      : '${progress.stage}...',
+                  style: TextStyle(color: colors.inkMuted, fontSize: 13),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: cancelToken.cancel,
+              child: Text('Cancel', style: TextStyle(color: colors.inkMuted)),
             ),
           ],
         ),
@@ -478,6 +742,58 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     ),
                     trailing: const Icon(Icons.chevron_right_rounded),
                     onTap: () => context.push('/recovery-reveal'),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: AppTheme.spacingMd),
+
+            // Backup & Restore Card
+            ClayCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.backup_outlined, size: 20, color: colors.primary),
+                      const SizedBox(width: AppTheme.spacingSm),
+                      Text(
+                        'Backup & Restore',
+                        style: typography.titleSmall?.copyWith(
+                          color: colors.ink,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: AppTheme.spacingSm),
+                  Text(
+                    'Backups are streamed into a single encrypted file keyed by your 24-word recovery phrase.',
+                    style: typography.bodySmall?.copyWith(color: colors.inkMuted),
+                  ),
+                  const SizedBox(height: AppTheme.spacingMd),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.upload_file_rounded, color: colors.primary),
+                    title: Text('Export Encrypted Backup', style: TextStyle(color: colors.ink)),
+                    subtitle: Text(
+                      'Save all albums, entries, and media to a folder',
+                      style: TextStyle(color: colors.inkMuted, fontSize: 12),
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => _handleExportBackup(context, colors),
+                  ),
+                  const Divider(),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.download_for_offline_outlined, color: colors.primary),
+                    title: Text('Restore From Backup', style: TextStyle(color: colors.ink)),
+                    subtitle: Text(
+                      'Verify and restore a .kiokubak file with your recovery phrase',
+                      style: TextStyle(color: colors.inkMuted, fontSize: 12),
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => _handleRestoreBackup(context, colors),
                   ),
                 ],
               ),

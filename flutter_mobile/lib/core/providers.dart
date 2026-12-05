@@ -12,6 +12,7 @@ import 'package:flutter_mobile/core/models/diary_entry.dart';
 import 'package:flutter_mobile/core/models/entry_cursor.dart';
 import 'package:flutter_mobile/core/repositories/entry_repository.dart';
 import 'package:flutter_mobile/core/repositories/entry_repository_impl.dart';
+import 'package:flutter_mobile/core/services/backup_service.dart';
 import 'package:flutter_mobile/core/services/local_settings_service.dart';
 import 'package:flutter_mobile/features/auth/presentation/widgets/username_dialog.dart';
 
@@ -28,6 +29,12 @@ final entryRepositoryProvider = Provider<EntryRepository>((ref) {
   final db = ref.watch(databaseProvider);
   final keyStore = ref.watch(keyStoreProvider);
   return EntryRepositoryImpl(database: db, keyStore: keyStore);
+});
+
+final backupServiceProvider = Provider<BackupService>((ref) {
+  final db = ref.watch(databaseProvider);
+  final keyStore = ref.watch(keyStoreProvider);
+  return BackupService(database: db, keyStore: keyStore);
 });
 
 final diaryEntriesProvider = StreamProvider.family<List<DiaryEntry>, String?>((ref, albumId) {

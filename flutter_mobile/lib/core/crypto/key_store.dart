@@ -259,6 +259,23 @@ class KeyStore {
     return null;
   }
 
+  /// Persists an already-generated [vaultKey] wrapped by a fresh deviceKey and
+  /// [recoveryPhrase] (used when committing a backup restore on a new device).
+  Future<void> storeFreshVaultKey({
+    required Uint8List vaultKey,
+    required String recoveryPhrase,
+  }) async {
+    await CryptoCore.instance.init();
+    final recoveryKey = RecoveryService.instance.phraseToKey(recoveryPhrase);
+    await _storeWrappedVaultKeyV2(
+      vaultKey: vaultKey,
+      recoveryKey: recoveryKey,
+      phrase: recoveryPhrase,
+    );
+    _cachedVaultKey = vaultKey;
+    _needsRecovery = false;
+  }
+
   Future<void> _storeWrappedVaultKeyV2({
     required Uint8List vaultKey,
     required Uint8List recoveryKey,

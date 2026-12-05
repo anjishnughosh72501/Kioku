@@ -11,6 +11,7 @@ import 'package:flutter_mobile/core/crypto/key_store.dart';
 import 'package:flutter_mobile/core/theme/index.dart';
 import 'package:flutter_mobile/app_router.dart';
 import 'package:flutter_mobile/core/services/app_lock_service.dart';
+import 'package:flutter_mobile/core/services/backup_service.dart';
 import 'package:flutter_mobile/core/services/error_reporter.dart';
 import 'package:flutter_mobile/core/services/local_settings_service.dart';
 import 'package:flutter_mobile/features/auth/presentation/screens/app_lock_screen.dart';
@@ -37,6 +38,7 @@ void main() async {
     };
 
     await VideoPlayerScreen.sweepStaleTempVideos();
+    await BackupService.sweepStaleRestoreStagingAtDefaultRoot();
     AppLockService.instance.onLock = VideoPlayerScreen.sweepStaleTempVideos;
     await AppLockService.instance.init();
     try {
