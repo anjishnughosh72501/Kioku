@@ -53,7 +53,7 @@ class _CreateAlbumDialogState extends ConsumerState<CreateAlbumDialog> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = 'Failed to create album: $e';
+          _error = 'Could not create album. Please try again.';
           _loading = false;
         });
       }

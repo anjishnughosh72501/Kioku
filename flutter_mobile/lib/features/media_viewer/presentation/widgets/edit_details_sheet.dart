@@ -118,7 +118,7 @@ class _EditDetailsSheetState extends ConsumerState<EditDetailsSheet> {
       if (mounted) {
         setState(() => _saving = false);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not update details: $e')),
+          const SnackBar(content: Text('Could not update details. Please try again.')),
         );
       }
     }

@@ -36,6 +36,23 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
   DateTime? _selectedDate;
 
   @override
+  void initState() {
+    super.initState();
+    _retrieveLostData();
+  }
+
+  Future<void> _retrieveLostData() async {
+    try {
+      final response = await _picker.retrieveLostData();
+      if (response.isEmpty || response.file == null || !mounted) return;
+      setState(() {
+        _pickedFile = response.file;
+        _isVideo = response.type == RetrieveType.video;
+      });
+    } catch (_) {}
+  }
+
+  @override
   void dispose() {
     _captionController.dispose();
     _storyController.dispose();
@@ -193,7 +210,7 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
-      _showMessage('Could not save entry: $e');
+      _showMessage('Could not save entry. Please try again.');
     }
   }
 

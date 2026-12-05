@@ -4,8 +4,10 @@ library;
 
 import 'dart:async';
 import 'dart:ui';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:google_fonts/google_fonts.dart';
 
 import 'package:flutter_mobile/core/crypto/key_store.dart';
 import 'package:flutter_mobile/core/theme/index.dart';
@@ -14,12 +16,14 @@ import 'package:flutter_mobile/core/services/app_lock_service.dart';
 import 'package:flutter_mobile/core/services/backup_service.dart';
 import 'package:flutter_mobile/core/services/error_reporter.dart';
 import 'package:flutter_mobile/core/services/local_settings_service.dart';
+import 'package:flutter_mobile/core/services/temp_cache_service.dart';
 import 'package:flutter_mobile/features/auth/presentation/screens/app_lock_screen.dart';
 import 'package:flutter_mobile/features/media_viewer/presentation/screens/video_player_screen.dart';
 
 void main() async {
   runZonedGuarded(() async {
     WidgetsFlutterBinding.ensureInitialized();
+    GoogleFonts.config.allowRuntimeFetching = false;
 
     FlutterError.onError = (details) {
       FlutterError.presentError(details);
@@ -28,15 +32,20 @@ void main() async {
         details.stack,
         context: 'FlutterError',
       );
-      debugPrint('Kioku FlutterError: ${details.exceptionAsString()}');
+      if (kDebugMode) {
+        debugPrint('Kioku FlutterError: ${details.exceptionAsString()}');
+      }
     };
 
     PlatformDispatcher.instance.onError = (error, stack) {
       ErrorReporter.instance.recordError(error, stack, context: 'PlatformDispatcher');
-      debugPrint('Kioku PlatformDispatcher Unhandled Error: $error\n$stack');
+      if (kDebugMode) {
+        debugPrint('Kioku PlatformDispatcher Unhandled Error: $error\n$stack');
+      }
       return true;
     };
 
+    await TempCacheService.clearCacheAtStartup();
     await VideoPlayerScreen.sweepStaleTempVideos();
     await BackupService.sweepStaleRestoreStagingAtDefaultRoot();
     AppLockService.instance.onLock = VideoPlayerScreen.sweepStaleTempVideos;
@@ -54,7 +63,9 @@ void main() async {
     );
   }, (error, stack) {
     ErrorReporter.instance.recordError(error, stack, context: 'runZonedGuarded');
-    debugPrint('Kioku runZonedGuarded Uncaught Zone Error: $error\n$stack');
+    if (kDebugMode) {
+      debugPrint('Kioku runZonedGuarded Uncaught Zone Error: $error\n$stack');
+    }
   });
 }
 

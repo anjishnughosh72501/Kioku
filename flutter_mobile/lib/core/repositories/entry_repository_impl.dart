@@ -18,6 +18,7 @@ import '../models/diary_entry.dart';
 import '../models/entry_cursor.dart';
 import '../models/entry_details.dart';
 import '../models/import_progress.dart';
+import '../services/temp_cache_service.dart';
 import '../utils/lru_cache.dart';
 import 'entry_repository.dart';
 
@@ -306,6 +307,7 @@ class EntryRepositoryImpl implements EntryRepository {
     final relPath = 'vault/covers/$albumId.enc';
     final update = _db.update(_db.albums)..where((tbl) => tbl.id.equals(albumId));
     await update.write(AlbumsCompanion(coverPath: Value(relPath)));
+    await TempCacheService.deleteIfInCache(image);
   }
 
   @override
@@ -520,6 +522,8 @@ class EntryRepositoryImpl implements EntryRepository {
         needsDetails: Value(needsDetails ? 1 : 0),
       ),
     );
+
+    await TempCacheService.deleteIfInCache(file);
 
     return DiaryEntry(
       id: entryId,

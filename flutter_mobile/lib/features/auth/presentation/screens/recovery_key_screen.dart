@@ -113,7 +113,7 @@ class _RecoveryKeyScreenState extends ConsumerState<RecoveryKeyScreen> {
     } catch (e) {
       setState(() {
         _isRestoring = false;
-        _errorMessage = 'Failed to recover vault: $e';
+        _errorMessage = 'Could not recover vault. Please verify your 24-word recovery phrase.';
       });
     }
   }

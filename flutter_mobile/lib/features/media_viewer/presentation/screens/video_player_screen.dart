@@ -255,7 +255,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
       } catch (e) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to delete: $e'), backgroundColor: colors.danger),
+          SnackBar(content: const Text('Could not delete video. Please try again.'), backgroundColor: colors.danger),
         );
       }
     }

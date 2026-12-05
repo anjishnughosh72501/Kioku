@@ -15,6 +15,7 @@ import 'package:flutter_mobile/core/crypto/recovery_service.dart';
 import 'package:flutter_mobile/core/providers.dart';
 import 'package:flutter_mobile/core/services/app_lock_service.dart';
 import 'package:flutter_mobile/core/services/backup_service.dart';
+import 'package:flutter_mobile/core/services/wipe_service.dart';
 import 'package:flutter_mobile/core/services/error_reporter.dart';
 import 'package:flutter_mobile/core/services/local_settings_service.dart';
 import 'package:flutter_mobile/core/theme/index.dart';
@@ -417,6 +418,78 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _handleDeleteAllData(BuildContext context, AppColors colors) async {
+    final lockService = AppLockService.instance;
+    final pinController = TextEditingController();
+    String? error;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          backgroundColor: colors.surfaceContainer,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppTheme.radiusCard)),
+          title: Text('Delete All Data?', style: TextStyle(color: colors.danger)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'This permanently erases all albums, photos, videos, encryption keys, and settings from this device. This cannot be undone unless you exported an encrypted backup.',
+                style: TextStyle(color: colors.ink, fontSize: 13, height: 1.4),
+              ),
+              if (lockService.isEnabled) ...[
+                const SizedBox(height: 12),
+                TextField(
+                  controller: pinController,
+                  keyboardType: TextInputType.number,
+                  maxLength: 6,
+                  obscureText: true,
+                  decoration: const InputDecoration(labelText: 'Enter PIN to confirm'),
+                ),
+              ],
+              if (error != null) ...[
+                const SizedBox(height: 8),
+                Text(error!, style: const TextStyle(color: Colors.redAccent, fontSize: 12)),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogCtx, false),
+              child: Text('Cancel', style: TextStyle(color: colors.inkMuted)),
+            ),
+            TextButton(
+              onPressed: () async {
+                if (lockService.isEnabled) {
+                  final ok = await lockService.verifyPin(pinController.text.trim());
+                  if (!ok) {
+                    setDialogState(() => error = 'Incorrect PIN');
+                    return;
+                  }
+                }
+                if (dialogCtx.mounted) Navigator.pop(dialogCtx, true);
+              },
+              child: Text(
+                'Delete Everything',
+                style: TextStyle(color: colors.danger, fontWeight: FontWeight.w700),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    pinController.dispose();
+    if (confirmed != true || !context.mounted) return;
+
+    await WipeService.deleteAllData(database: ref.read(databaseProvider));
+    ref.invalidate(albumsProvider);
+    ref.invalidate(diaryEntriesProvider);
+    if (context.mounted) {
+      context.go('/onboarding');
+    }
   }
 
   void _showTermsDialog(BuildContext context) {
@@ -860,6 +933,20 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     title: Text('Privacy-Scrubbed Error Logs', style: TextStyle(color: colors.ink)),
                     trailing: const Icon(Icons.chevron_right_rounded),
                     onTap: () => _showErrorLogsModal(context, colors, typography),
+                  ),
+                  const Divider(),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.delete_forever_outlined, color: colors.danger),
+                    title: Text(
+                      'Delete All Data',
+                      style: TextStyle(color: colors.danger, fontWeight: FontWeight.w600),
+                    ),
+                    subtitle: Text(
+                      'Permanently erase all entries, albums, keys, and settings',
+                      style: TextStyle(color: colors.inkMuted, fontSize: 12),
+                    ),
+                    onTap: () => _handleDeleteAllData(context, colors),
                   ),
                 ],
               ),

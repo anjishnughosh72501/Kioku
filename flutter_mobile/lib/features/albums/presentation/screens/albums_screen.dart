@@ -250,7 +250,7 @@ class AlbumsScreen extends ConsumerWidget {
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not set thumbnail: $e')),
+          SnackBar(content: Text('Could not update album thumbnail.')),
         );
       }
     }

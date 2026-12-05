@@ -3,7 +3,6 @@
 library;
 
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'app_colors.dart';
 
 @immutable
@@ -49,10 +48,11 @@ class AppTypography {
   final TextStyle button;
   final TextStyle buttonSmall;
 
-  /// Builds the complete typography scale from colors
+  /// Builds the complete typography scale from colors using the bundled Inter font.
   static AppTypography fromColors(AppColors colors) {
-    // Inter for all typography (clean, modern, high-legibility Ente-style)
-    final interTextTheme = GoogleFonts.interTextTheme();
+    final interTextTheme = Typography.material2021().englishLike.apply(
+          fontFamily: 'Inter',
+        );
 
     return AppTypography(
       // Display — Inter SemiBold, large with tight negative tracking

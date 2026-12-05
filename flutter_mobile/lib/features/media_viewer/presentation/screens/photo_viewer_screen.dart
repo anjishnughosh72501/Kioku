@@ -260,7 +260,7 @@ class _PhotoViewerScreenState extends ConsumerState<PhotoViewerScreen>
       } catch (e) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to delete: $e'), backgroundColor: colors.danger),
+          SnackBar(content: const Text('Could not delete photo. Please try again.'), backgroundColor: colors.danger),
         );
       }
     }

@@ -107,7 +107,7 @@ class MemoryCard extends ConsumerWidget {
         } catch (e) {
           if (context.mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text('Failed to delete entry: $e'), backgroundColor: colors.danger),
+              SnackBar(content: const Text('Could not delete entry. Please try again.'), backgroundColor: colors.danger),
             );
           }
         }

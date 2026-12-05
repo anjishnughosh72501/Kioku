@@ -32,7 +32,7 @@ class AppLockService with WidgetsBindingObserver {
   ISecureStorageProvider _secureStorage = FlutterSecureStorageWrapper(
     const FlutterSecureStorage(
       aOptions: AndroidOptions(encryptedSharedPreferences: true),
-      iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock),
+      iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock_this_device),
     ),
   );
 
@@ -390,5 +390,30 @@ class AppLockService with WidgetsBindingObserver {
       key: _keyGraceSeconds,
       value: seconds.toString(),
     );
+  }
+
+  /// Permanently deletes all App Lock keys and resets lock state.
+  Future<void> wipeAll() async {
+    for (final k in const [
+      _keyLockEnabled,
+      _keyPinHash,
+      _keyPinHashVersion,
+      _keyPinSalt,
+      _keyPinLength,
+      _keyGraceSeconds,
+      _keyFailedAttempts,
+      _keyLockoutUntil,
+      _keyBiometricEnabled,
+    ]) {
+      await _secureStorage.delete(key: k);
+    }
+    _isEnabled = false;
+    _biometricEnabled = false;
+    _graceSeconds = 0;
+    _pinLength = null;
+    _failedAttempts = 0;
+    _lockoutUntil = null;
+    _backgroundedTime = null;
+    isLockedNotifier.value = false;
   }
 }

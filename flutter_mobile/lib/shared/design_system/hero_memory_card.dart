@@ -134,7 +134,7 @@ class HeroMemoryCard extends ConsumerWidget {
           if (context.mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
-                content: Text('Failed to delete memory: $e'),
+                content: const Text('Could not delete memory. Please try again.'),
                 backgroundColor: colors.danger,
               ),
             );

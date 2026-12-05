@@ -43,7 +43,7 @@ class FlutterSecureStorageWrapper implements ISecureStorageProvider {
       : _storage = storage ??
             const FlutterSecureStorage(
               aOptions: AndroidOptions(encryptedSharedPreferences: true),
-              iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock),
+              iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock_this_device),
             );
 
   @override
@@ -519,5 +519,17 @@ class KeyStore {
   void clearMemoryCache() {
     _cachedVaultKey = null;
     _needsRecovery = false;
+  }
+
+  /// Permanently deletes all vault keys and recovery blobs from secure storage.
+  Future<void> wipeAll() async {
+    _cachedVaultKey?.fillRange(0, _cachedVaultKey!.length, 0);
+    clearMemoryCache();
+    final all = await _storage.readAll();
+    for (final k in all.keys) {
+      if (k.startsWith('kioku_sec_')) {
+        await _storage.delete(key: k);
+      }
+    }
   }
 }

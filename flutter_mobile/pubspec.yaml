@@ -76,3 +76,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/kiokulogo.jpg
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter-Variable.ttf
