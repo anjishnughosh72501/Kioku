@@ -238,8 +238,13 @@ class _AppLockScreenState extends State<AppLockScreen> {
     return Scaffold(
       backgroundColor: bg,
       body: SafeArea(
-        child: Column(
-          children: [
+        child: LayoutBuilder(
+          builder: (context, constraints) => SingleChildScrollView(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: constraints.maxHeight),
+              child: IntrinsicHeight(
+                child: Column(
+                  children: [
             const Spacer(),
             Icon(
               Icons.lock_rounded,
@@ -368,27 +373,35 @@ class _AppLockScreenState extends State<AppLockScreen> {
           ],
         ),
       ),
+    ),
+    ),
+    ),
+    ),
     );
   }
 
   Widget _buildKey(String digit, Color fg, bool isDark) {
-    return Container(
-      width: 72,
-      height: 72,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: isDark ? Colors.white.withAlpha(15) : Colors.black.withAlpha(10),
-      ),
-      child: InkWell(
-        customBorder: const CircleBorder(),
-        onTap: () => _onDigit(digit),
-        child: Center(
-          child: Text(
-            digit,
-            style: TextStyle(
-              fontSize: 26,
-              fontWeight: FontWeight.w600,
-              color: fg,
+    return Semantics(
+      button: true,
+      label: 'Digit $digit',
+      child: Container(
+        width: 72,
+        height: 72,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: isDark ? Colors.white.withAlpha(15) : Colors.black.withAlpha(10),
+        ),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: () => _onDigit(digit),
+          child: Center(
+            child: Text(
+              digit,
+              style: TextStyle(
+                fontSize: 26,
+                fontWeight: FontWeight.w600,
+                color: fg,
+              ),
             ),
           ),
         ),

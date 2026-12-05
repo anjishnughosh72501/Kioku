@@ -98,13 +98,16 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                   onPageChanged: (idx) => setState(() => _currentPage = idx),
                   itemBuilder: (context, index) {
                     final item = pages[index];
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppTheme.spacingMd,
-                      ),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
+                    return LayoutBuilder(
+                      builder: (context, constraints) => SingleChildScrollView(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppTheme.spacingMd,
+                        ),
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
                           Container(
                             width: 104,
                             height: 104,
@@ -164,6 +167,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                           ),
                         ],
                       ),
+                    ),
+                    ),
                     );
                   },
                 ),

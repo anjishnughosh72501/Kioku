@@ -79,6 +79,7 @@ class KiokuApp extends ConsumerWidget {
     final router = ref.watch(appRouterProvider);
 
     return MaterialApp.router(
+      restorationScopeId: 'kioku_app',
       title: 'Kioku 記憶',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.coffeeLight(),

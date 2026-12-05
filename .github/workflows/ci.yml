@@ -33,5 +33,79 @@ jobs:
       - name: Run Flutter static analysis
         run: flutter analyze --no-fatal-infos
 
-      - name: Run Flutter unit & widget tests
+      - name: Run Flutter unit, widget & integration tests
         run: flutter test
+
+  security-and-dependency-scan:
+    name: Dependency & Secret Scanning
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Secret scanning (gitleaks)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify no signing artifacts tracked in git
+        run: |
+          if git ls-files | grep -E '\.(jks|keystore|p12|mobileprovision)$|key\.properties$'; then
+            echo "ERROR: Signing key or keystore file is tracked in git!"
+            exit 1
+          fi
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.2'
+          channel: 'stable'
+          cache: true
+
+      - name: Dependency audit (offline invariant)
+        working-directory: flutter_mobile
+        run: |
+          flutter pub get
+          flutter pub deps --no-dev
+          if flutter pub deps --no-dev | grep -E '^\W*(http|dio|firebase_|google_mobile_ads|sentry|amplitude|mixpanel)\b'; then
+            echo "ERROR: Disallowed network or analytics dependency detected!"
+            exit 1
+          fi
+          flutter pub outdated --no-transitive || true
+
+  android-release-appbundle:
+    name: Android Release AppBundle Build
+    needs: [flutter-mobile-checks, security-and-dependency-scan]
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: flutter_mobile
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.2'
+          channel: 'stable'
+          cache: true
+
+      - name: Build signed release AppBundle (when CI secrets configured)
+        if: ${{ secrets.KIOKU_KEY_ALIAS != '' }}
+        env:
+          KIOKU_KEY_ALIAS: ${{ secrets.KIOKU_KEY_ALIAS }}
+          KIOKU_KEY_PASSWORD: ${{ secrets.KIOKU_KEY_PASSWORD }}
+          KIOKU_STORE_PASSWORD: ${{ secrets.KIOKU_STORE_PASSWORD }}
+          KIOKU_KEYSTORE_FILE: ${{ secrets.KIOKU_KEYSTORE_FILE }}
+        run: |
+          flutter pub get
+          flutter build appbundle --release --android-skip-build-dependency-validation
