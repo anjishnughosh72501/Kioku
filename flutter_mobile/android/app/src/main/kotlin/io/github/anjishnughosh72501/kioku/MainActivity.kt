@@ -1,4 +1,4 @@
-package com.kioku.app
+package io.github.anjishnughosh72501.kioku
 
 import android.os.Bundle
 import android.view.WindowManager

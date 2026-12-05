@@ -9,8 +9,8 @@ plugins {
 }
 
 android {
-    namespace = "com.kioku.app"
-    compileSdk = flutter.compileSdkVersion
+    namespace = "io.github.anjishnughosh72501.kioku"
+    compileSdk = 36
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
@@ -23,12 +23,9 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.kioku.app"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
+        applicationId = "io.github.anjishnughosh72501.kioku"
         minSdk = flutter.minSdkVersion
-        targetSdk = flutter.targetSdkVersion
+        targetSdk = 36
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
@@ -38,9 +35,6 @@ android {
     if (keystorePropertiesFile.exists()) {
         keystoreProperties.load(FileInputStream(keystorePropertiesFile))
     }
-
-    val isCi = System.getenv("CI") != null || System.getenv("GITHUB_ACTIONS") != null
-    val requireSigned = project.hasProperty("requireReleaseSigning") || isCi
 
     signingConfigs {
         create("release") {
@@ -54,15 +48,10 @@ android {
                 keyPassword = System.getenv("KIOKU_KEY_PASSWORD")
                 storeFile = System.getenv("KIOKU_KEYSTORE_FILE")?.let { path -> file(path) }
                 storePassword = System.getenv("KIOKU_STORE_PASSWORD")
-            } else if (requireSigned) {
-                throw GradleException("FATAL: Release signing config missing: key.properties not found and CI/production signing secrets are required.")
             } else {
-                logger.warn("WARNING: key.properties not found. Using local dev signing config. Configure android/key.properties before store publishing.")
-                val debugConfig = signingConfigs.getByName("debug")
-                keyAlias = debugConfig.keyAlias
-                keyPassword = debugConfig.keyPassword
-                storeFile = debugConfig.storeFile
-                storePassword = debugConfig.storePassword
+                throw GradleException(
+                    "FATAL: Release signing config missing. Provide android/key.properties or CI secrets (KIOKU_KEY_ALIAS, KIOKU_KEY_PASSWORD, KIOKU_KEYSTORE_FILE, KIOKU_STORE_PASSWORD). Debug key fallback is disabled."
+                )
             }
         }
     }

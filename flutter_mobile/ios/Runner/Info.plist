@@ -9,11 +9,13 @@
 	<key>CFBundleDisplayName</key>
 	<string>Kioku</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Kioku needs access to your photo library so you can select and encrypt memories to share in your albums.</string>
+	<string>Kioku needs access to your photo library so you can select and encrypt photos and videos into your private on-device albums.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Kioku needs access to your camera to capture photos and videos directly into your encrypted memory album.</string>
+	<string>Kioku needs access to your camera to capture photos and videos directly into your encrypted on-device vault.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Kioku needs access to your microphone when recording video memories.</string>
+	<string>Kioku needs access to your microphone when recording video entries for your encrypted diary.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Kioku uses Face ID to optionally unlock your local diary without typing your PIN.</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -21,7 +23,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>flutter_mobile</string>
+	<string>Kioku</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
