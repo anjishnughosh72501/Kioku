@@ -4,7 +4,6 @@ library;
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:flutter_mobile/core/crypto/key_store.dart';
 import 'package:flutter_mobile/core/database/database.dart' hide Albums, Entries;
@@ -13,10 +12,12 @@ import 'package:flutter_mobile/core/models/diary_entry.dart';
 import 'package:flutter_mobile/core/models/entry_cursor.dart';
 import 'package:flutter_mobile/core/repositories/entry_repository.dart';
 import 'package:flutter_mobile/core/repositories/entry_repository_impl.dart';
+import 'package:flutter_mobile/core/services/local_settings_service.dart';
 import 'package:flutter_mobile/features/auth/presentation/widgets/username_dialog.dart';
 
 final databaseProvider = Provider<AppDatabase>((ref) {
   final db = AppDatabase();
+  LocalSettingsService.instance.attachDatabase(db);
   ref.onDispose(db.close);
   return db;
 });
@@ -153,8 +154,7 @@ class UsernameNotifier extends StateNotifier<String> {
   }
 
   Future<void> _load() async {
-    final prefs = await SharedPreferences.getInstance();
-    final name = prefs.getString(UsernameDialog.prefKey);
+    final name = await LocalSettingsService.instance.getString(UsernameDialog.prefKey);
     if (mounted && name != null && name.trim().isNotEmpty) {
       state = name.trim();
     }
@@ -163,11 +163,10 @@ class UsernameNotifier extends StateNotifier<String> {
   Future<void> setUsername(String name) async {
     final trimmed = name.trim();
     state = trimmed.isEmpty ? 'Storyteller' : trimmed;
-    final prefs = await SharedPreferences.getInstance();
     if (trimmed.isEmpty) {
-      await prefs.remove(UsernameDialog.prefKey);
+      await LocalSettingsService.instance.remove(UsernameDialog.prefKey);
     } else {
-      await prefs.setString(UsernameDialog.prefKey, trimmed);
+      await LocalSettingsService.instance.setString(UsernameDialog.prefKey, trimmed);
     }
   }
 }
@@ -186,20 +185,19 @@ class ActiveAlbum extends StateNotifier<String?> {
 
   Future<void> _load() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final id = await LocalSettingsService.instance.getString(_key);
       if (mounted && state == null) {
-        state = prefs.getString(_key);
+        state = id;
       }
     } catch (_) {}
   }
 
   Future<void> set(String? id) async {
     state = id;
-    final prefs = await SharedPreferences.getInstance();
     if (id == null) {
-      await prefs.remove(_key);
+      await LocalSettingsService.instance.remove(_key);
     } else {
-      await prefs.setString(_key, id);
+      await LocalSettingsService.instance.setString(_key, id);
     }
   }
 }

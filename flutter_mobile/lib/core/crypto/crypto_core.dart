@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ffi';
+import 'dart:io';
 import 'dart:typed_data';
-import 'package:sodium_libs/sodium_libs.dart';
+import 'package:sodium/sodium_sumo.dart';
 
 class WrappedKey {
   final Uint8List cipherText;
@@ -14,9 +16,9 @@ class CryptoCore {
   CryptoCore._();
   static final CryptoCore instance = CryptoCore._();
 
-  Sodium? _sodium;
+  SodiumSumo? _sodium;
 
-  Sodium get sodium {
+  SodiumSumo get sodium {
     final s = _sodium;
     if (s == null) {
       throw StateError('CryptoCore not initialized. Call CryptoCore.instance.init() first.');
@@ -26,9 +28,43 @@ class CryptoCore {
 
   bool get isInitialized => _sodium != null;
 
-  Future<void> init([Sodium? customSodium]) async {
+  static DynamicLibrary _loadDefaultLibsodium() {
+    if (Platform.isAndroid) {
+      return DynamicLibrary.open('libsodium.so');
+    }
+    if (Platform.isIOS || Platform.isMacOS) {
+      for (final path in const [
+        'libsodium.dylib',
+        '/opt/homebrew/lib/libsodium.dylib',
+        '/usr/local/lib/libsodium.dylib',
+      ]) {
+        try {
+          return DynamicLibrary.open(path);
+        } catch (_) {}
+      }
+      return DynamicLibrary.process();
+    }
+    if (Platform.isLinux) {
+      for (final path in const [
+        'libsodium.so.23',
+        'libsodium.so',
+        '/usr/lib/x86_64-linux-gnu/libsodium.so.23',
+        '/usr/lib/aarch64-linux-gnu/libsodium.so.23',
+      ]) {
+        try {
+          return DynamicLibrary.open(path);
+        } catch (_) {}
+      }
+    }
+    if (Platform.isWindows) {
+      return DynamicLibrary.open('libsodium.dll');
+    }
+    throw UnsupportedError('Unsupported platform: ${Platform.operatingSystem}');
+  }
+
+  Future<void> init([SodiumSumo? customSodium]) async {
     if (_sodium != null) return;
-    _sodium = customSodium ?? await SodiumInit.init();
+    _sodium = customSodium ?? await SodiumSumoInit.init(_loadDefaultLibsodium);
   }
 
   /// 256-bit random key (used for VaultKey, FileKey, RecoveryKey)
@@ -186,6 +222,33 @@ class CryptoCore {
     result.setRange(0, wrapped.nonce.length, wrapped.nonce);
     result.setRange(wrapped.nonce.length, result.length, wrapped.cipherText);
     return result;
+  }
+
+  /// Hash a PIN/passphrase with libsodium Argon2id (crypto_pwhash_str).
+  String hashPinArgon2id(String pin) {
+    return sodium.crypto.pwhash.str(
+      password: pin,
+      opsLimit: sodium.crypto.pwhash.opsLimitInteractive,
+      memLimit: sodium.crypto.pwhash.memLimitInteractive,
+    );
+  }
+
+  /// Verify a PIN/passphrase against a stored Argon2id pwhash_str in constant time.
+  bool verifyPinArgon2id(String pin, String storedHash) {
+    return sodium.crypto.pwhash.strVerify(
+      passwordHash: storedHash,
+      password: pin,
+    );
+  }
+
+  /// Constant-time byte-sequence comparison.
+  bool constantTimeEquals(List<int> a, List<int> b) {
+    if (a.length != b.length) return false;
+    var diff = 0;
+    for (int i = 0; i < a.length; i++) {
+      diff |= a[i] ^ b[i];
+    }
+    return diff == 0;
   }
 
   /// Decrypt text from a blob containing [24-byte nonce][ciphertext].

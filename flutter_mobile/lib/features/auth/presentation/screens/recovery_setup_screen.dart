@@ -8,9 +8,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:flutter_mobile/core/crypto/key_store.dart';
+import 'package:flutter_mobile/core/services/local_settings_service.dart';
 import 'package:flutter_mobile/core/theme/index.dart';
 import 'package:flutter_mobile/shared/widgets/clay_card.dart';
 
@@ -128,9 +128,8 @@ class _RecoverySetupScreenState extends ConsumerState<RecoverySetupScreen> {
       return;
     }
 
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('kioku_onboarding_done', true);
-    await prefs.setBool('first_startup_completed', true);
+    await LocalSettingsService.instance.setBool('kioku_onboarding_done', true);
+    await LocalSettingsService.instance.setBool('first_startup_completed', true);
     if (mounted) {
       context.go('/');
     }

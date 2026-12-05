@@ -10,6 +10,7 @@ part 'database.g.dart';
 class Albums extends Table {
   TextColumn get id => text()();
   TextColumn get name => text()();
+  BlobColumn get nameEnc => blob().nullable()();
   DateTimeColumn get createdAt => dateTime()();
   TextColumn get coverPath => text().nullable()();
 
@@ -24,11 +25,14 @@ class Entries extends Table {
   TextColumn get kind => text()(); // 'image' | 'video'
   TextColumn get mime => text()();
   TextColumn get fileName => text()();
+  BlobColumn get fileNameEnc => blob().nullable()();
   IntColumn get sizeBytes => integer()();
   TextColumn get mediaPath => text()();
   TextColumn get thumbPath => text().nullable()();
   TextColumn get diaryDate => text().nullable()(); // 'YYYY-MM-DD'
+  BlobColumn get diaryDateEnc => blob().nullable()();
   DateTimeColumn get capturedAt => dateTime().nullable()();
+  BlobColumn get capturedAtEnc => blob().nullable()();
   DateTimeColumn get addedAt => dateTime()();
   BlobColumn get captionEnc => blob().nullable()();
   BlobColumn get storyEnc => blob().nullable()();
@@ -38,12 +42,21 @@ class Entries extends Table {
   Set<Column> get primaryKey => {id};
 }
 
-@DriftDatabase(tables: [Albums, Entries])
+@DataClassName('AppSettingRow')
+class AppSettings extends Table {
+  TextColumn get key => text()();
+  TextColumn get value => text()();
+
+  @override
+  Set<Column> get primaryKey => {key};
+}
+
+@DriftDatabase(tables: [Albums, Entries, AppSettings])
 class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? e]) : super(e ?? _openConnection());
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   static QueryExecutor _openConnection() {
     return driftDatabase(
@@ -79,6 +92,15 @@ class AppDatabase extends _$AppDatabase {
           'added_at DESC, id DESC'
           ');',
         );
+      },
+      onUpgrade: (Migrator m, int from, int to) async {
+        if (from < 2) {
+          await m.addColumn(albums, albums.nameEnc);
+          await m.addColumn(entries, entries.fileNameEnc);
+          await m.addColumn(entries, entries.diaryDateEnc);
+          await m.addColumn(entries, entries.capturedAtEnc);
+          await m.createTable(appSettings);
+        }
       },
       beforeOpen: (details) async {
         await customStatement('PRAGMA foreign_keys = ON');

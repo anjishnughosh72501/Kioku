@@ -2,9 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:drift/native.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/sodium_test_helper.dart';
 import 'package:flutter_mobile/core/crypto/crypto_core.dart';
@@ -30,9 +28,7 @@ void main() {
   });
 
   setUp(() async {
-    SharedPreferences.setMockInitialValues({});
-    FlutterSecureStorage.setMockInitialValues({});
-    AppLockService.instance.resetForTesting();
+    AppLockService.instance.resetForTesting(storage: InMemorySecureStorage());
 
     tempDir = await Directory.systemTemp.createTemp('kioku_vid_cache_test_');
     kiokuDir = Directory('${tempDir.path}/kioku')..createSync(recursive: true);

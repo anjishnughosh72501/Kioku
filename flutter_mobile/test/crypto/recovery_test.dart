@@ -1,8 +1,6 @@
-import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../helpers/sodium_test_helper.dart';
 import 'package:flutter_mobile/core/crypto/crypto_core.dart';
 import 'package:flutter_mobile/core/crypto/encrypted_envelope.dart';
@@ -17,9 +15,7 @@ void main() {
     await CryptoCore.instance.init();
   });
 
-  setUp(() {
-    SharedPreferences.setMockInitialValues({});
-  });
+  setUp(() {});
 
   group('Phase 1 — Vault Recovery System Tests', () {
     test('RecoveryService generates valid 24-word BIP39 mnemonic and validates checksum', () {
@@ -86,8 +82,10 @@ void main() {
       final albumKey = await keyStore.getOrCreateCollectionKey('album_private');
       expect(albumKey.length, equals(32));
 
-      // Simulate app reinstall / storage wipe of master key only
-      await storage.delete(key: 'kioku_sec_master_key');
+      // Simulate app reinstall / storage wipe of device-wrapped key only
+      await storage.delete(key: 'kioku_sec_device_key');
+      await storage.delete(key: 'kioku_sec_device_wrapped_vault_key');
+      await storage.delete(key: 'kioku_sec_device_wrapped_vault_nonce');
       keyStore.clearMemoryCache();
 
       // Ensure recovery is needed because collection key exists
@@ -122,16 +120,11 @@ void main() {
       final metadata = {'title': 'Kyoto Trip', 'count': 42};
       final encryptedMeta = CryptoCore.instance.encryptMetadata(metadata, initialAlbumKey);
 
-      // 2. Wipe master key from secure storage (simulating device migration or secure storage reset)
-      await storage.delete(key: 'kioku_sec_master_key');
+      // 2. Wipe device-wrapped key from secure storage (simulating device migration or secure storage reset)
+      await storage.delete(key: 'kioku_sec_device_key');
+      await storage.delete(key: 'kioku_sec_device_wrapped_vault_key');
+      await storage.delete(key: 'kioku_sec_device_wrapped_vault_nonce');
       initialKeyStore.clearMemoryCache();
-
-      // Set SharedPreferences local album
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(
-        'kioku_local_albums',
-        jsonEncode([{'id': albumId, 'name': 'Kyoto Trip'}]),
-      );
 
       // 3. Launch fresh KeyStore instance
       final freshKeyStore = KeyStore(storage: storage);
@@ -139,8 +132,8 @@ void main() {
       expect(await freshKeyStore.checkNeedsRecovery(), isTrue);
 
       // Invariant: attempting to access master key fails closed
-      expect(
-        () async => await freshKeyStore.getMasterKey(),
+      await expectLater(
+        () => freshKeyStore.getMasterKey(),
         throwsA(isA<VaultRecoveryRequiredException>()),
       );
 

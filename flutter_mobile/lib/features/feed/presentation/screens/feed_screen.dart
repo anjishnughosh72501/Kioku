@@ -5,10 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:go_router/go_router.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:flutter_mobile/core/models/diary_entry.dart';
 import 'package:flutter_mobile/core/providers.dart';
+import 'package:flutter_mobile/core/services/local_settings_service.dart';
 import 'package:flutter_mobile/core/theme/index.dart';
 import 'package:flutter_mobile/features/feed/presentation/widgets/memory_card.dart';
 import 'package:flutter_mobile/features/feed/presentation/widgets/album_dropdown.dart';
@@ -42,9 +42,8 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
-    SharedPreferences.getInstance().then((prefs) {
-      final hasPrompted = prefs.getBool('kioku_username_prompted') ?? false;
-      if (!hasPrompted) {
+    LocalSettingsService.instance.getBool('kioku_username_prompted').then((hasPrompted) {
+      if (!(hasPrompted ?? false)) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) {
             UsernameDialog.showIfNeeded(context);

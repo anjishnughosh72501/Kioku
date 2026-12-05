@@ -1,5 +1,4 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../helpers/sodium_test_helper.dart';
 import 'package:flutter_mobile/core/crypto/crypto_core.dart';
 import 'package:flutter_mobile/core/crypto/key_store.dart';
@@ -12,12 +11,8 @@ void main() {
     await CryptoCore.instance.init();
   });
 
-  setUp(() {
-    SharedPreferences.setMockInitialValues({});
-  });
-
   group('KeyStore Security Invariants', () {
-    test('Initialize NEVER writes key material to SharedPreferences', () async {
+    test('Initialize stores wrapped v2 vault key in secure storage and never raw vault key', () async {
       final storage = InMemorySecureStorage();
       final keyStore = KeyStore(storage: storage);
 
@@ -25,15 +20,11 @@ void main() {
       final vaultKey = await keyStore.getVaultKey();
       expect(vaultKey.length, equals(32));
 
-      final prefs = await SharedPreferences.getInstance();
-      final allKeys = prefs.getKeys();
-
-      // Invariant: zero keys in SharedPreferences should contain any kioku_sec_* keys
-      final leakedKeys = allKeys.where((k) => k.contains('kioku_sec_') || k.contains('backup')).toList();
-      expect(leakedKeys, isEmpty);
-
-      // Verify that the vault key exists ONLY in the secure storage provider
-      expect(await storage.containsKey(key: 'kioku_sec_master_key'), isTrue);
+      // Verify v2 wrapped key hierarchy exists ONLY in secure storage
+      expect(await storage.containsKey(key: 'kioku_sec_device_key'), isTrue);
+      expect(await storage.containsKey(key: 'kioku_sec_device_wrapped_vault_key'), isTrue);
+      expect(await storage.containsKey(key: 'kioku_sec_recovery_blob'), isTrue);
+      expect(await storage.containsKey(key: 'kioku_sec_master_key'), isFalse);
     });
   });
 }

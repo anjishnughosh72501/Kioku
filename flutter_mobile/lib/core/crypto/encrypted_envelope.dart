@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 import 'crypto_core.dart';
 
@@ -14,9 +15,11 @@ import 'crypto_core.dart';
 class EncryptedEnvelopeV2 {
   static const List<int> magicBytes = [0x4B, 0x49, 0x4F, 0x02]; // 'KIO\x02'
   static const List<int> v1MagicBytes = [0x4B, 0x49, 0x4F, 0x31]; // 'KIO1'
+  static const int maxWrappedKeyBytes = 256;
+  static const int maxChunkBytes = 16 * 1024 * 1024; // 16 MB
 
   /// Encrypts an input stream to [destinationFile] using Envelope v2 format.
-  /// Never loads entire stream into memory.
+  /// Writes atomically via a temporary file, flushes to disk, and renames.
   static Future<void> encryptStreamToFile({
     required Stream<Uint8List> inputStream,
     required File destinationFile,
@@ -32,29 +35,41 @@ class EncryptedEnvelopeV2 {
     final fileKey = CryptoCore.instance.generateRandomKey();
     final wrapped = CryptoCore.instance.wrapKey(fileKey, vaultKey);
 
-    final sink = destinationFile.openWrite();
+    final suffix = Random().nextInt(0xFFFFFF).toRadixString(16).padLeft(6, '0');
+    final tempFile = File('${destinationFile.path}.tmp.$suffix');
+    final raf = await tempFile.open(mode: FileMode.writeOnly);
     try {
       // 1. Magic
-      sink.add(magicBytes);
+      await raf.writeFrom(magicBytes);
 
       // 2. Wrapped file key length & bytes
       final keyLenBytes = ByteData(2)..setUint16(0, wrapped.cipherText.length);
-      sink.add(keyLenBytes.buffer.asUint8List());
-      sink.add(wrapped.cipherText);
+      await raf.writeFrom(keyLenBytes.buffer.asUint8List());
+      await raf.writeFrom(wrapped.cipherText);
 
       // 3. File key nonce (24 bytes)
-      sink.add(wrapped.nonce);
+      await raf.writeFrom(wrapped.nonce);
 
       // 4. SecretStream chunks
       final encryptedStream = CryptoCore.instance.encryptStream(inputStream, fileKey);
       await for (final chunk in encryptedStream) {
         final chunkLenBytes = ByteData(4)..setUint32(0, chunk.length);
-        sink.add(chunkLenBytes.buffer.asUint8List());
-        sink.add(chunk);
+        await raf.writeFrom(chunkLenBytes.buffer.asUint8List());
+        await raf.writeFrom(chunk);
       }
-      await sink.flush();
-    } finally {
-      await sink.close();
+      await raf.flush();
+      await raf.close();
+      await tempFile.rename(destinationFile.path);
+    } catch (_) {
+      try {
+        await raf.close();
+      } catch (_) {}
+      try {
+        if (await tempFile.exists()) {
+          await tempFile.delete();
+        }
+      } catch (_) {}
+      rethrow;
     }
   }
 
@@ -142,6 +157,9 @@ class EncryptedEnvelopeV2 {
         throw const FormatException('Invalid envelope: truncated wrapped key length');
       }
       final keyLen = ByteData.sublistView(keyLenBytes).getUint16(0);
+      if (keyLen == 0 || keyLen > maxWrappedKeyBytes) {
+        throw FormatException('Invalid envelope: wrapped key length $keyLen out of bounds');
+      }
 
       final wrappedFileKey = await raf.read(keyLen);
       if (wrappedFileKey.length < keyLen) {
@@ -203,8 +221,17 @@ class EncryptedEnvelopeV2 {
     final bdata = ByteData.sublistView(blob);
     int offset = 4;
 
+    if (offset + 2 > blob.length) {
+      throw const FormatException('Invalid envelope: truncated wrapped key length');
+    }
     final keyLen = bdata.getUint16(offset);
     offset += 2;
+    if (keyLen == 0 || keyLen > maxWrappedKeyBytes) {
+      throw FormatException('Invalid envelope: wrapped key length $keyLen out of bounds');
+    }
+    if (offset + keyLen + 24 > blob.length) {
+      throw const FormatException('Invalid envelope: truncated key or nonce');
+    }
 
     final wrappedFileKey = Uint8List.sublistView(blob, offset, offset + keyLen);
     offset += keyLen;
@@ -222,11 +249,17 @@ class EncryptedEnvelopeV2 {
     while (offset + 4 <= blob.length) {
       final chunkLen = bdata.getUint32(offset);
       offset += 4;
+      if (chunkLen == 0 || chunkLen > maxChunkBytes) {
+        throw FormatException('Invalid envelope: chunk length $chunkLen out of bounds');
+      }
       if (offset + chunkLen > blob.length) {
         throw const FormatException('Truncated chunk in envelope');
       }
       chunks.add(Uint8List.sublistView(blob, offset, offset + chunkLen));
       offset += chunkLen;
+    }
+    if (offset != blob.length) {
+      throw const FormatException('Trailing truncated bytes in envelope');
     }
 
     final decStream = CryptoCore.instance.decryptStream(
@@ -279,6 +312,9 @@ class EncryptedEnvelopeV2 {
       while (offset + 4 <= bytes.length) {
         final bdata = ByteData.sublistView(bytes, offset, offset + 4);
         final chunkLen = bdata.getUint32(0);
+        if (chunkLen == 0 || chunkLen > maxChunkBytes) {
+          throw FormatException('Invalid envelope: chunk length $chunkLen out of bounds');
+        }
         if (offset + 4 + chunkLen <= bytes.length) {
           offset += 4;
           yield Uint8List.sublistView(bytes, offset, offset + chunkLen);
@@ -290,6 +326,9 @@ class EncryptedEnvelopeV2 {
       if (offset < bytes.length) {
         buffer.add(bytes.sublist(offset));
       }
+    }
+    if (buffer.length > 0) {
+      throw const FormatException('Truncated chunk at end of envelope');
     }
   }
 }

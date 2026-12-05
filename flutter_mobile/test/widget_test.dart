@@ -2,10 +2,10 @@
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:flutter_mobile/main.dart';
 import 'package:flutter_mobile/core/crypto/key_store.dart';
+import 'package:flutter_mobile/core/services/local_settings_service.dart';
 import 'package:flutter_mobile/features/feed/presentation/screens/feed_screen.dart';
 
 void main() {
@@ -19,7 +19,7 @@ void main() {
   });
 
   testWidgets('App boots without crashing and shows onboarding for new users', (WidgetTester tester) async {
-    SharedPreferences.setMockInitialValues({});
+    LocalSettingsService.instance.setMockInitialValues({});
 
     await tester.pumpWidget(const ProviderScope(child: KiokuApp()));
     await tester.pump();
@@ -32,7 +32,7 @@ void main() {
   });
 
   testWidgets('App boots directly to Feed when onboarding is completed on first startup', (WidgetTester tester) async {
-    SharedPreferences.setMockInitialValues({'kioku_onboarding_done': true});
+    LocalSettingsService.instance.setMockInitialValues({'kioku_onboarding_done': true});
 
     await tester.pumpWidget(const ProviderScope(child: KiokuApp()));
     await tester.pump();
@@ -44,7 +44,7 @@ void main() {
   });
 
   testWidgets('App boots directly to Feed on later startups without showing Join or Onboarding', (WidgetTester tester) async {
-    SharedPreferences.setMockInitialValues({
+    LocalSettingsService.instance.setMockInitialValues({
       'kioku_onboarding_done': true,
       'first_startup_completed': true,
       'kioku_username_prompted': true,

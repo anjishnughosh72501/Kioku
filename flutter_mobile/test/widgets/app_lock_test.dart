@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/sodium_test_helper.dart';
 import 'package:flutter_mobile/core/crypto/crypto_core.dart';
@@ -18,10 +16,11 @@ void main() {
     await CryptoCore.instance.init();
   });
 
+  late InMemorySecureStorage lockStorage;
+
   setUp(() async {
-    SharedPreferences.setMockInitialValues({});
-    FlutterSecureStorage.setMockInitialValues({});
-    AppLockService.instance.resetForTesting();
+    lockStorage = InMemorySecureStorage();
+    AppLockService.instance.resetForTesting(storage: lockStorage);
   });
 
   test('Cold start init() locks when PIN is already enabled', () async {
@@ -29,8 +28,8 @@ void main() {
     await AppLockService.instance.setPin('12345');
     expect(AppLockService.instance.isLocked, isFalse);
 
-    // Simulate cold start with persisted prefs & secure storage
-    AppLockService.instance.resetForTesting();
+    // Simulate cold start with persisted secure storage
+    AppLockService.instance.resetForTesting(storage: lockStorage);
     await AppLockService.instance.init();
 
     expect(AppLockService.instance.isEnabled, isTrue);

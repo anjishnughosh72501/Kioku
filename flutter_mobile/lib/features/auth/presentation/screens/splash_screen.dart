@@ -6,9 +6,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:go_router/go_router.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:flutter_mobile/core/crypto/key_store.dart';
+import 'package:flutter_mobile/core/services/local_settings_service.dart';
 import 'package:flutter_mobile/core/theme/index.dart';
 
 class SplashScreen extends ConsumerStatefulWidget {
@@ -26,8 +26,6 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
   }
 
   Future<void> _checkNextDestination() async {
-    final prefs = await SharedPreferences.getInstance();
-
     // Show splash animation for at least 1.0s for a polished launch experience
     await Future.delayed(const Duration(milliseconds: 1000));
     if (!mounted) return;
@@ -39,7 +37,8 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
       return;
     }
 
-    final onboardingDone = prefs.getBool('kioku_onboarding_done') ?? false;
+    final onboardingDone =
+        await LocalSettingsService.instance.getBool('kioku_onboarding_done') ?? false;
     if (!onboardingDone) {
       if (mounted) context.go('/onboarding');
       return;

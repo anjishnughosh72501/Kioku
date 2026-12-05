@@ -322,6 +322,18 @@ class _AppLockScreenState extends State<AppLockScreen> {
                               onPressed: _checkPin,
                             ),
                           )
+                        else if (AppLockService.instance.biometricEnabled)
+                          SizedBox(
+                            width: 72,
+                            height: 72,
+                            child: IconButton(
+                              tooltip: 'Unlock with Biometrics',
+                              icon: Icon(Icons.fingerprint_rounded, color: _terracotta, size: 32),
+                              onPressed: () async {
+                                await AppLockService.instance.unlockWithBiometrics();
+                              },
+                            ),
+                          )
                         else
                           const SizedBox(width: 72, height: 72),
                         _buildKey('0', fg, isDark),

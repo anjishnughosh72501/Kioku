@@ -6,13 +6,13 @@ import 'dart:async';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:flutter_mobile/core/crypto/key_store.dart';
 import 'package:flutter_mobile/core/theme/index.dart';
 import 'package:flutter_mobile/app_router.dart';
 import 'package:flutter_mobile/core/services/app_lock_service.dart';
 import 'package:flutter_mobile/core/services/error_reporter.dart';
+import 'package:flutter_mobile/core/services/local_settings_service.dart';
 import 'package:flutter_mobile/features/auth/presentation/screens/app_lock_screen.dart';
 import 'package:flutter_mobile/features/media_viewer/presentation/screens/video_player_screen.dart';
 
@@ -101,16 +101,16 @@ class ThemeModeNotifier extends StateNotifier<ThemeMode> {
   }
 
   Future<void> _loadTheme() async {
-    final prefs = await SharedPreferences.getInstance();
-    final modeStr = prefs.getString('theme_mode_pref');
+    final settings = LocalSettingsService.instance;
+    final modeStr = await settings.getString('theme_mode_pref');
     if (modeStr == 'light') {
       state = ThemeMode.light;
     } else if (modeStr == 'dark') {
       state = ThemeMode.dark;
     } else if (modeStr == 'system') {
       state = ThemeMode.system;
-    } else if (prefs.containsKey('theme_dark')) {
-      final isDark = prefs.getBool('theme_dark') ?? true;
+    } else if (await settings.containsKey('theme_dark')) {
+      final isDark = await settings.getBool('theme_dark') ?? true;
       state = isDark ? ThemeMode.dark : ThemeMode.light;
     } else {
       state = ThemeMode.system;
@@ -119,9 +119,9 @@ class ThemeModeNotifier extends StateNotifier<ThemeMode> {
 
   Future<void> setThemeMode(ThemeMode mode) async {
     state = mode;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('theme_mode_pref', mode.name);
-    await prefs.setBool('theme_dark', mode == ThemeMode.dark);
+    final settings = LocalSettingsService.instance;
+    await settings.setString('theme_mode_pref', mode.name);
+    await settings.setBool('theme_dark', mode == ThemeMode.dark);
   }
 
   Future<void> toggleTheme() async {

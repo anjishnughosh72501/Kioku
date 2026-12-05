@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 // ignore: depend_on_referenced_packages
 import 'package:path_provider_windows/path_provider_windows.dart';
 import 'package:flutter_mobile/core/providers.dart';
+import 'package:flutter_mobile/core/services/local_settings_service.dart';
 import 'package:flutter_mobile/core/theme/index.dart';
 import 'package:flutter_mobile/shared/widgets/create_album_dialog.dart';
 import '../helpers/fake_entry_repository.dart';
@@ -15,7 +15,7 @@ void main() {
   PathProviderWindows.registerWith();
 
   setUp(() {
-    SharedPreferences.setMockInitialValues({});
+    LocalSettingsService.instance.setMockInitialValues({});
   });
 
   Widget buildTestWidget(Widget child, FakeEntryRepository repo) {

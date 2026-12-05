@@ -29,6 +29,7 @@ class EntryRepositoryImpl implements EntryRepository {
 
   final ByteBudgetLruCache _thumbCache;
   final ByteBudgetLruCache _mediaCache;
+  Future<void>? _metadataMigrationFuture;
 
   EntryRepositoryImpl({
     required AppDatabase database,
@@ -65,29 +66,137 @@ class EntryRepositoryImpl implements EntryRepository {
     return dir;
   }
 
+  Future<void> _ensureMetadataEncrypted(Uint8List vaultKey) {
+    return _metadataMigrationFuture ??= _runMetadataMigration(vaultKey).catchError((Object e) {
+      _metadataMigrationFuture = null;
+      throw e;
+    });
+  }
+
+  Future<void> _runMetadataMigration(Uint8List vaultKey) async {
+    await _db.transaction(() async {
+      final unmigratedAlbums = await (_db.select(_db.albums)
+            ..where((tbl) => tbl.nameEnc.isNull()))
+          .get();
+      for (final a in unmigratedAlbums) {
+        final nameEnc = CryptoCore.instance.encryptText(a.name, vaultKey);
+        if (CryptoCore.instance.decryptText(nameEnc, vaultKey) != a.name) {
+          throw StateError('Album metadata encryption verification failed');
+        }
+        await (_db.update(_db.albums)..where((tbl) => tbl.id.equals(a.id))).write(
+          AlbumsCompanion(
+            name: const Value(''),
+            nameEnc: Value(nameEnc),
+          ),
+        );
+      }
+
+      final unmigratedEntries = await (_db.select(_db.entries)
+            ..where((tbl) => tbl.fileNameEnc.isNull()))
+          .get();
+      for (final e in unmigratedEntries) {
+        final fileNameEnc = CryptoCore.instance.encryptText(e.fileName, vaultKey);
+        final diaryDateEnc = e.diaryDate != null
+            ? CryptoCore.instance.encryptText(e.diaryDate!, vaultKey)
+            : null;
+        final capturedAtEnc = e.capturedAt != null
+            ? CryptoCore.instance.encryptText(e.capturedAt!.toIso8601String(), vaultKey)
+            : null;
+        await (_db.update(_db.entries)..where((tbl) => tbl.id.equals(e.id))).write(
+          EntriesCompanion(
+            fileName: const Value(''),
+            fileNameEnc: Value(fileNameEnc),
+            diaryDate: const Value(null),
+            diaryDateEnc: Value(diaryDateEnc),
+            capturedAt: const Value(null),
+            capturedAtEnc: Value(capturedAtEnc),
+          ),
+        );
+      }
+    });
+  }
+
+  /// Removes orphaned `.tmp.` and unreferenced `.enc` files in vault directories.
+  Future<int> cleanupOrphans() async {
+    final kiokuDir = await _getKiokuDir();
+    final referenced = <String>{};
+
+    final allEntries = await _db.select(_db.entries).get();
+    for (final e in allEntries) {
+      referenced.add(p.normalize(p.join(kiokuDir.path, e.mediaPath)));
+      if (e.thumbPath != null) {
+        referenced.add(p.normalize(p.join(kiokuDir.path, e.thumbPath!)));
+      }
+    }
+    final allAlbums = await _db.select(_db.albums).get();
+    for (final a in allAlbums) {
+      if (a.coverPath != null) {
+        referenced.add(p.normalize(p.join(kiokuDir.path, a.coverPath!)));
+      }
+    }
+
+    int removed = 0;
+    for (final sub in const ['vault/media', 'vault/thumbs', 'vault/covers']) {
+      final dir = Directory(p.join(kiokuDir.path, sub));
+      if (!dir.existsSync()) continue;
+      for (final entity in dir.listSync()) {
+        if (entity is! File) continue;
+        final norm = p.normalize(entity.path);
+        final isTmp = p.basename(norm).contains('.tmp.');
+        if (isTmp || !referenced.contains(norm)) {
+          try {
+            entity.deleteSync();
+            removed++;
+          } catch (_) {}
+        }
+      }
+    }
+    return removed;
+  }
+
   // ===== Album Methods =====
 
   @override
   Stream<List<Album>> watchAlbums() {
     final query = _db.select(_db.albums)..orderBy([(tbl) => OrderingTerm.desc(tbl.createdAt)]);
-    return query.watch().map((rows) => rows.map((r) => Album(
+    return query.watch().asyncMap((rows) async {
+      final vaultKey = await _keyStore.getVaultKey();
+      await _ensureMetadataEncrypted(vaultKey);
+      return rows.map((r) {
+        String name = r.name;
+        if (r.nameEnc != null) {
+          try {
+            name = CryptoCore.instance.decryptText(r.nameEnc!, vaultKey);
+          } catch (_) {
+            name = 'Encrypted Album';
+          }
+        }
+        return Album(
           id: r.id,
-          name: r.name,
+          name: name,
           createdAt: r.createdAt,
           coverPath: r.coverPath,
-        )).toList());
+        );
+      }).toList();
+    });
   }
 
   @override
   Future<Album> createAlbum(String name) async {
+    await CryptoCore.instance.init();
+    final vaultKey = await _keyStore.getVaultKey();
+    await _ensureMetadataEncrypted(vaultKey);
+
     final randomSuffix = Random().nextInt(0xFFFFFF).toRadixString(16).padLeft(6, '0');
     final albumId = 'album_${DateTime.now().millisecondsSinceEpoch}_$randomSuffix';
     final now = DateTime.now();
+    final nameEnc = CryptoCore.instance.encryptText(name, vaultKey);
 
     await _db.into(_db.albums).insert(
       AlbumsCompanion(
         id: Value(albumId),
-        name: Value(name),
+        name: const Value(''),
+        nameEnc: Value(nameEnc),
         createdAt: Value(now),
         coverPath: const Value(null),
       ),
@@ -102,8 +211,16 @@ class EntryRepositoryImpl implements EntryRepository {
 
   @override
   Future<void> renameAlbum(String id, String name) async {
+    await CryptoCore.instance.init();
+    final vaultKey = await _keyStore.getVaultKey();
+    final nameEnc = CryptoCore.instance.encryptText(name, vaultKey);
     final update = _db.update(_db.albums)..where((tbl) => tbl.id.equals(id));
-    await update.write(AlbumsCompanion(name: Value(name)));
+    await update.write(
+      AlbumsCompanion(
+        name: const Value(''),
+        nameEnc: Value(nameEnc),
+      ),
+    );
   }
 
   @override
@@ -228,42 +345,40 @@ class EntryRepositoryImpl implements EntryRepository {
     int limit = 40,
     EntryCursor? after,
   }) {
-    final whereClauses = <String>[];
-    final variables = <Variable>[];
-
+    final query = _db.select(_db.entries);
     if (albumId != null) {
-      whereClauses.add('album_id = ?');
-      variables.add(Variable<String>(albumId));
+      query.where((tbl) => tbl.albumId.equals(albumId));
     }
 
-    const effectiveDateExpr =
-        "COALESCE(diary_date, strftime('%Y-%m-%d', datetime(captured_at, 'unixepoch')), strftime('%Y-%m-%d', datetime(added_at, 'unixepoch')))";
-
-    if (after != null) {
-      whereClauses.add(
-        '($effectiveDateExpr < ? OR '
-        '($effectiveDateExpr = ? AND (added_at < ? OR (added_at = ? AND id < ?))))',
-      );
-      variables.add(Variable<String>(after.effectiveDateString));
-      variables.add(Variable<String>(after.effectiveDateString));
-      variables.add(Variable<DateTime>(after.addedAt));
-      variables.add(Variable<DateTime>(after.addedAt));
-      variables.add(Variable<String>(after.id));
-    }
-
-    final whereString = whereClauses.isNotEmpty ? 'WHERE ${whereClauses.join(' AND ')}' : '';
-    final query =
-        'SELECT * FROM entries $whereString '
-        'ORDER BY $effectiveDateExpr DESC, added_at DESC, id DESC '
-        'LIMIT $limit';
-
-    return _db.customSelect(
-      query,
-      variables: variables,
-      readsFrom: {_db.entries},
-    ).watch().asyncMap((rows) async {
+    return query.watch().asyncMap((rows) async {
       final vaultKey = await _keyStore.getVaultKey();
-      return rows.map((r) => _mapCustomRowToDiaryEntry(r, vaultKey)).toList();
+      await _ensureMetadataEncrypted(vaultKey);
+      var entries = rows.map((r) => _mapEntryDataToDiaryEntry(r, vaultKey)).toList();
+
+      entries.sort((a, b) {
+        final da = EntryCursor.fromEntry(a).effectiveDateString;
+        final db = EntryCursor.fromEntry(b).effectiveDateString;
+        final cmpDate = db.compareTo(da);
+        if (cmpDate != 0) return cmpDate;
+        final cmpAdded = b.addedAt.compareTo(a.addedAt);
+        if (cmpAdded != 0) return cmpAdded;
+        return b.id.compareTo(a.id);
+      });
+
+      if (after != null) {
+        entries = entries.where((e) {
+          final c = EntryCursor.fromEntry(e);
+          final cmpDate = c.effectiveDateString.compareTo(after.effectiveDateString);
+          if (cmpDate < 0) return true;
+          if (cmpDate > 0) return false;
+          final cmpAdded = c.addedAt.compareTo(after.addedAt);
+          if (cmpAdded < 0) return true;
+          if (cmpAdded > 0) return false;
+          return c.id.compareTo(after.id) < 0;
+        }).toList();
+      }
+
+      return entries.take(limit).toList();
     });
   }
 
@@ -273,6 +388,7 @@ class EntryRepositoryImpl implements EntryRepository {
     final row = await query.getSingleOrNull();
     if (row == null) return null;
     final vaultKey = await _keyStore.getVaultKey();
+    await _ensureMetadataEncrypted(vaultKey);
     return _mapEntryDataToDiaryEntry(row, vaultKey);
   }
 
@@ -375,18 +491,29 @@ class EntryRepositoryImpl implements EntryRepository {
 
     final addedAt = DateTime.now();
 
+    final fileNameEnc = CryptoCore.instance.encryptText(fileName, vaultKey);
+    final diaryDateEnc = details.diaryDateString != null
+        ? CryptoCore.instance.encryptText(details.diaryDateString!, vaultKey)
+        : null;
+    final capturedAtEnc = capturedAt != null
+        ? CryptoCore.instance.encryptText(capturedAt.toIso8601String(), vaultKey)
+        : null;
+
     await _db.into(_db.entries).insert(
       EntriesCompanion(
         id: Value(entryId),
         albumId: Value(albumId),
         kind: Value(kind),
         mime: Value(mime),
-        fileName: Value(fileName),
+        fileName: const Value(''),
+        fileNameEnc: Value(fileNameEnc),
         sizeBytes: Value(sizeBytes),
         mediaPath: Value(relMediaPath),
         thumbPath: Value(relThumbPath),
-        diaryDate: Value(details.diaryDateString),
-        capturedAt: Value(capturedAt),
+        diaryDate: const Value(null),
+        diaryDateEnc: Value(diaryDateEnc),
+        capturedAt: const Value(null),
+        capturedAtEnc: Value(capturedAtEnc),
         addedAt: Value(addedAt),
         captionEnc: Value(captionEnc),
         storyEnc: Value(storyEnc),
@@ -504,10 +631,15 @@ class EntryRepositoryImpl implements EntryRepository {
       storyEnc = CryptoCore.instance.encryptText(details.story!.trim(), vaultKey);
     }
 
+    final diaryDateEnc = details.diaryDateString != null
+        ? CryptoCore.instance.encryptText(details.diaryDateString!, vaultKey)
+        : null;
+
     final update = _db.update(_db.entries)..where((tbl) => tbl.id.equals(id));
     await update.write(
       EntriesCompanion(
-        diaryDate: Value(details.diaryDateString),
+        diaryDate: const Value(null),
+        diaryDateEnc: Value(diaryDateEnc),
         captionEnc: preserveCaption ? const Value.absent() : Value(captionEnc),
         storyEnc: preserveStory ? const Value.absent() : Value(storyEnc),
         needsDetails: const Value(0),
@@ -679,14 +811,8 @@ class EntryRepositoryImpl implements EntryRepository {
   @override
   Future<List<DiaryEntry>> entriesOnThisDay(DateTime now) async {
     final vaultKey = await _keyStore.getVaultKey();
-    final monthDayStr = '-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
-    final thisYearPrefix = '${now.year}$monthDayStr';
-
-    final query = _db.select(_db.entries)
-      ..where((tbl) =>
-          (tbl.diaryDate.like('%$monthDayStr') & tbl.diaryDate.like('$thisYearPrefix%').not()) |
-          (tbl.diaryDate.isNull() & tbl.capturedAt.isNotNull()));
-    final rows = await query.get();
+    await _ensureMetadataEncrypted(vaultKey);
+    final rows = await _db.select(_db.entries).get();
     final entries = rows.map((r) => _mapEntryDataToDiaryEntry(r, vaultKey)).toList();
 
     final results = entries.where((e) {
@@ -702,17 +828,8 @@ class EntryRepositoryImpl implements EntryRepository {
   @override
   Future<List<DiaryEntry>> entriesInMonth(int year, int month) async {
     final vaultKey = await _keyStore.getVaultKey();
-    final yearMonthStr = '$year-${month.toString().padLeft(2, '0')}';
-    final startOfMonth = DateTime(year, month, 1);
-    final endOfMonth = DateTime(year, month + 1, 1).subtract(const Duration(milliseconds: 1));
-
-    final query = _db.select(_db.entries)
-      ..where((tbl) =>
-          tbl.diaryDate.like('$yearMonthStr%') |
-          (tbl.diaryDate.isNull() &
-              tbl.capturedAt.isBiggerOrEqualValue(startOfMonth) &
-              tbl.capturedAt.isSmallerOrEqualValue(endOfMonth)));
-    final rows = await query.get();
+    await _ensureMetadataEncrypted(vaultKey);
+    final rows = await _db.select(_db.entries).get();
     final entries = rows.map((r) => _mapEntryDataToDiaryEntry(r, vaultKey)).toList();
 
     final results = entries.where((e) {
@@ -728,19 +845,9 @@ class EntryRepositoryImpl implements EntryRepository {
   @override
   Future<List<DiaryEntry>> entriesInLastDays(DateTime now, int days) async {
     final vaultKey = await _keyStore.getVaultKey();
+    await _ensureMetadataEncrypted(vaultKey);
     final start = now.subtract(Duration(days: days));
-    final startDateStr =
-        '${start.year}-${start.month.toString().padLeft(2, '0')}-${start.day.toString().padLeft(2, '0')}';
-    final nowDateStr =
-        '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
-
-    final query = _db.select(_db.entries)
-      ..where((tbl) =>
-          (tbl.diaryDate.isBiggerOrEqualValue(startDateStr) & tbl.diaryDate.isSmallerOrEqualValue(nowDateStr)) |
-          (tbl.diaryDate.isNull() &
-              tbl.capturedAt.isBiggerOrEqualValue(start) &
-              tbl.capturedAt.isSmallerOrEqualValue(now)));
-    final rows = await query.get();
+    final rows = await _db.select(_db.entries).get();
     final entries = rows.map((r) => _mapEntryDataToDiaryEntry(r, vaultKey)).toList();
 
     final results = entries.where((e) {
@@ -756,6 +863,28 @@ class EntryRepositoryImpl implements EntryRepository {
   // ===== Helper Mappers =====
 
   DiaryEntry _mapEntryDataToDiaryEntry(EntryRow row, Uint8List vaultKey) {
+    String fileName = row.fileName;
+    if (row.fileNameEnc != null) {
+      try {
+        fileName = CryptoCore.instance.decryptText(row.fileNameEnc!, vaultKey);
+      } catch (_) {}
+    }
+
+    String? diaryDate = row.diaryDate;
+    if (row.diaryDateEnc != null) {
+      try {
+        diaryDate = CryptoCore.instance.decryptText(row.diaryDateEnc!, vaultKey);
+      } catch (_) {}
+    }
+
+    DateTime? capturedAt = row.capturedAt;
+    if (row.capturedAtEnc != null) {
+      try {
+        final raw = CryptoCore.instance.decryptText(row.capturedAtEnc!, vaultKey);
+        capturedAt = DateTime.tryParse(raw);
+      } catch (_) {}
+    }
+
     String? caption;
     bool captionDecryptFailed = false;
     if (row.captionEnc != null) {
@@ -781,59 +910,16 @@ class EntryRepositoryImpl implements EntryRepository {
       albumId: row.albumId,
       kind: row.kind,
       mime: row.mime,
-      fileName: row.fileName,
+      fileName: fileName,
       sizeBytes: row.sizeBytes,
       mediaPath: row.mediaPath,
       thumbPath: row.thumbPath,
-      diaryDate: row.diaryDate,
-      capturedAt: row.capturedAt,
+      diaryDate: diaryDate,
+      capturedAt: capturedAt,
       addedAt: row.addedAt,
       caption: caption,
       story: story,
       needsDetails: row.needsDetails == 1,
-      captionDecryptFailed: captionDecryptFailed,
-      storyDecryptFailed: storyDecryptFailed,
-    );
-  }
-
-  DiaryEntry _mapCustomRowToDiaryEntry(QueryRow r, Uint8List vaultKey) {
-    final captionEnc = r.readNullable<Uint8List>('caption_enc');
-    String? caption;
-    bool captionDecryptFailed = false;
-    if (captionEnc != null) {
-      try {
-        caption = CryptoCore.instance.decryptText(captionEnc, vaultKey);
-      } catch (_) {
-        captionDecryptFailed = true;
-      }
-    }
-
-    final storyEnc = r.readNullable<Uint8List>('story_enc');
-    String? story;
-    bool storyDecryptFailed = false;
-    if (storyEnc != null) {
-      try {
-        story = CryptoCore.instance.decryptText(storyEnc, vaultKey);
-      } catch (_) {
-        storyDecryptFailed = true;
-      }
-    }
-
-    return DiaryEntry(
-      id: r.read<String>('id'),
-      albumId: r.read<String>('album_id'),
-      kind: r.read<String>('kind'),
-      mime: r.read<String>('mime'),
-      fileName: r.read<String>('file_name'),
-      sizeBytes: r.read<int>('size_bytes'),
-      mediaPath: r.read<String>('media_path'),
-      thumbPath: r.readNullable<String>('thumb_path'),
-      diaryDate: r.readNullable<String>('diary_date'),
-      capturedAt: r.readNullable<DateTime>('captured_at'),
-      addedAt: r.read<DateTime>('added_at'),
-      caption: caption,
-      story: story,
-      needsDetails: (r.read<int>('needs_details')) == 1,
       captionDecryptFailed: captionDecryptFailed,
       storyDecryptFailed: storyDecryptFailed,
     );

@@ -1,33 +1,49 @@
 import 'dart:convert';
-import 'dart:math';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:local_auth/local_auth.dart';
+
+import 'package:flutter_mobile/core/crypto/crypto_core.dart';
 import 'package:flutter_mobile/core/crypto/key_store.dart';
 import 'package:flutter_mobile/core/crypto/recovery_service.dart';
 
-/// Service responsible for managing app-resume lock, PIN authentication,
-/// and recovery phrase fallback for intimate privacy protection.
+/// Service responsible for managing app-resume lock, Argon2id PIN authentication,
+/// secure lockout persistence, optional biometrics, and vault-verified recovery.
+///
+/// Threat model:
+/// - Protects the app UI against casual access on an unlocked device.
+/// - Does NOT protect against a rooted/compromised OS or someone with direct
+///   access to Keystore/Keychain if the device itself has no OS screen lock.
 class AppLockService with WidgetsBindingObserver {
   AppLockService._();
   static final AppLockService instance = AppLockService._();
 
   static const String _keyLockEnabled = 'kioku_app_lock_enabled';
   static const String _keyPinHash = 'kioku_app_lock_pin_hash';
+  static const String _keyPinHashVersion = 'kioku_app_lock_pin_hash_version';
   static const String _keyPinSalt = 'kioku_app_lock_pin_salt';
   static const String _keyPinLength = 'kioku_app_lock_pin_length';
   static const String _keyGraceSeconds = 'kioku_app_lock_grace_seconds';
   static const String _keyFailedAttempts = 'kioku_app_lock_failed_attempts';
   static const String _keyLockoutUntil = 'kioku_app_lock_lockout_until';
+  static const String _keyBiometricEnabled = 'kioku_app_lock_biometric_enabled';
 
-  final FlutterSecureStorage _secureStorage = const FlutterSecureStorage(
-    aOptions: AndroidOptions(encryptedSharedPreferences: true),
-    iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock),
+  ISecureStorageProvider _secureStorage = FlutterSecureStorageWrapper(
+    const FlutterSecureStorage(
+      aOptions: AndroidOptions(encryptedSharedPreferences: true),
+      iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock),
+    ),
   );
+
+  final LocalAuthentication _localAuth = LocalAuthentication();
+
+  Future<bool> Function()? canCheckBiometricsProvider;
+  Future<bool> Function()? biometricAuthenticator;
 
   bool _initialized = false;
   bool _isEnabled = false;
+  bool _biometricEnabled = false;
   int _graceSeconds = 0;
   int? _pinLength;
   DateTime? _backgroundedTime;
@@ -39,6 +55,7 @@ class AppLockService with WidgetsBindingObserver {
 
   bool get isEnabled => _isEnabled;
   bool get isLocked => isLockedNotifier.value;
+  bool get biometricEnabled => _biometricEnabled;
   int get graceSeconds => _graceSeconds;
   int? get pinLength => _pinLength;
   int get failedAttempts => _failedAttempts;
@@ -62,18 +79,23 @@ class AppLockService with WidgetsBindingObserver {
     if (_initialized) return;
     _initialized = true;
 
-    final prefs = await SharedPreferences.getInstance();
-    _isEnabled = prefs.getBool(_keyLockEnabled) ?? false;
-    _graceSeconds = prefs.getInt(_keyGraceSeconds) ?? 0;
-    _pinLength = prefs.getInt(_keyPinLength);
-    _failedAttempts = prefs.getInt(_keyFailedAttempts) ?? 0;
+    _isEnabled = (await _secureStorage.read(key: _keyLockEnabled)) == 'true';
+    _biometricEnabled =
+        (await _secureStorage.read(key: _keyBiometricEnabled)) == 'true';
+    _graceSeconds =
+        int.tryParse(await _secureStorage.read(key: _keyGraceSeconds) ?? '') ?? 0;
+    _pinLength =
+        int.tryParse(await _secureStorage.read(key: _keyPinLength) ?? '');
+    _failedAttempts =
+        int.tryParse(await _secureStorage.read(key: _keyFailedAttempts) ?? '') ?? 0;
 
-    final lockoutEpoch = prefs.getInt(_keyLockoutUntil);
+    final lockoutRaw = await _secureStorage.read(key: _keyLockoutUntil);
+    final lockoutEpoch = int.tryParse(lockoutRaw ?? '');
     if (lockoutEpoch != null) {
       _lockoutUntil = DateTime.fromMillisecondsSinceEpoch(lockoutEpoch);
       if (!isLockedOut) {
         _lockoutUntil = null;
-        await prefs.remove(_keyLockoutUntil);
+        await _secureStorage.delete(key: _keyLockoutUntil);
       }
     }
 
@@ -81,7 +103,7 @@ class AppLockService with WidgetsBindingObserver {
     final pinHash = await _secureStorage.read(key: _keyPinHash);
     if (_isEnabled && (pinHash == null || pinHash.isEmpty)) {
       _isEnabled = false;
-      await prefs.setBool(_keyLockEnabled, false);
+      await _secureStorage.write(key: _keyLockEnabled, value: 'false');
     }
 
     if (_isEnabled) {
@@ -92,10 +114,21 @@ class AppLockService with WidgetsBindingObserver {
   }
 
   @visibleForTesting
-  void resetForTesting() {
+  void resetForTesting({ISecureStorageProvider? storage}) {
     WidgetsBinding.instance.removeObserver(this);
+    if (storage != null) {
+      _secureStorage = storage;
+    } else {
+      _secureStorage = FlutterSecureStorageWrapper(
+        const FlutterSecureStorage(
+          aOptions: AndroidOptions(encryptedSharedPreferences: true),
+          iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock),
+        ),
+      );
+    }
     _initialized = false;
     _isEnabled = false;
+    _biometricEnabled = false;
     _graceSeconds = 0;
     _pinLength = null;
     _backgroundedTime = null;
@@ -103,6 +136,8 @@ class AppLockService with WidgetsBindingObserver {
     _lockoutUntil = null;
     isLockedNotifier.value = false;
     onLock = null;
+    canCheckBiometricsProvider = null;
+    biometricAuthenticator = null;
   }
 
   void dispose() {
@@ -146,49 +181,69 @@ class AppLockService with WidgetsBindingObserver {
     return hash != null && hash.isNotEmpty;
   }
 
-  String _hashPin(String pin, String salt) {
+  String _legacyHashPin(String pin, String salt) {
     final bytes = utf8.encode('$salt:$pin');
     return sha256.convert(bytes).toString();
   }
 
   Future<void> setPin(String pin) async {
-    final random = Random.secure();
-    final saltBytes = List<int>.generate(16, (i) => random.nextInt(256));
-    final salt = base64UrlEncode(saltBytes);
-    final hash = _hashPin(pin, salt);
+    await CryptoCore.instance.init();
+    final hash = CryptoCore.instance.hashPinArgon2id(pin);
 
-    await _secureStorage.write(key: _keyPinSalt, value: salt);
     await _secureStorage.write(key: _keyPinHash, value: hash);
+    await _secureStorage.write(key: _keyPinHashVersion, value: 'argon2id');
+    await _secureStorage.delete(key: _keyPinSalt);
+    await _secureStorage.write(
+      key: _keyPinLength,
+      value: pin.length.toString(),
+    );
+    await _secureStorage.write(key: _keyLockEnabled, value: 'true');
 
-    final prefs = await SharedPreferences.getInstance();
     _isEnabled = true;
     _pinLength = pin.length;
-    await prefs.setBool(_keyLockEnabled, true);
-    await prefs.setInt(_keyPinLength, pin.length);
   }
 
   Future<bool> verifyPin(String pin) async {
     if (isLockedOut) return false;
+    await CryptoCore.instance.init();
 
-    final salt = await _secureStorage.read(key: _keyPinSalt);
     final storedHash = await _secureStorage.read(key: _keyPinHash);
+    if (storedHash == null || storedHash.isEmpty) return false;
 
-    if (salt == null || storedHash == null) return false;
+    final version = await _secureStorage.read(key: _keyPinHashVersion);
+    bool matches = false;
+    bool needsUpgrade = false;
 
-    final computedHash = _hashPin(pin, salt);
-    final matches = computedHash == storedHash;
-    final prefs = await SharedPreferences.getInstance();
+    if (version == 'argon2id' || storedHash.startsWith(r'$argon2')) {
+      matches = CryptoCore.instance.verifyPinArgon2id(pin, storedHash);
+    } else {
+      final salt = await _secureStorage.read(key: _keyPinSalt);
+      if (salt != null) {
+        final computed = _legacyHashPin(pin, salt);
+        matches = CryptoCore.instance.constantTimeEquals(
+          utf8.encode(computed),
+          utf8.encode(storedHash),
+        );
+        needsUpgrade = matches;
+      }
+    }
 
     if (matches) {
       _failedAttempts = 0;
       _lockoutUntil = null;
-      await prefs.remove(_keyFailedAttempts);
-      await prefs.remove(_keyLockoutUntil);
+      await _secureStorage.delete(key: _keyFailedAttempts);
+      await _secureStorage.delete(key: _keyLockoutUntil);
+      if (needsUpgrade) {
+        await setPin(pin);
+      }
       unlock();
       return true;
     } else {
       _failedAttempts++;
-      await prefs.setInt(_keyFailedAttempts, _failedAttempts);
+      await _secureStorage.write(
+        key: _keyFailedAttempts,
+        value: _failedAttempts.toString(),
+      );
 
       int lockoutSec = 0;
       if (_failedAttempts >= 10) {
@@ -201,22 +256,77 @@ class AppLockService with WidgetsBindingObserver {
 
       if (lockoutSec > 0) {
         _lockoutUntil = DateTime.now().add(Duration(seconds: lockoutSec));
-        await prefs.setInt(_keyLockoutUntil, _lockoutUntil!.millisecondsSinceEpoch);
+        await _secureStorage.write(
+          key: _keyLockoutUntil,
+          value: _lockoutUntil!.millisecondsSinceEpoch.toString(),
+        );
       }
       return false;
     }
+  }
+
+  Future<bool> canUseBiometrics() async {
+    if (canCheckBiometricsProvider != null) {
+      return await canCheckBiometricsProvider!();
+    }
+    try {
+      return await _localAuth.canCheckBiometrics ||
+          await _localAuth.isDeviceSupported();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> setBiometricEnabled(bool enabled) async {
+    _biometricEnabled = enabled;
+    await _secureStorage.write(
+      key: _keyBiometricEnabled,
+      value: enabled ? 'true' : 'false',
+    );
+  }
+
+  Future<bool> unlockWithBiometrics() async {
+    if (!_isEnabled || !_biometricEnabled || isLockedOut) return false;
+    bool ok = false;
+    try {
+      if (biometricAuthenticator != null) {
+        ok = await biometricAuthenticator!();
+      } else {
+        ok = await _localAuth.authenticate(
+          localizedReason: 'Unlock Kioku',
+          options: const AuthenticationOptions(
+            biometricOnly: true,
+            stickyAuth: true,
+          ),
+        );
+      }
+    } catch (_) {
+      return false;
+    }
+
+    if (ok) {
+      _failedAttempts = 0;
+      _lockoutUntil = null;
+      await _secureStorage.delete(key: _keyFailedAttempts);
+      await _secureStorage.delete(key: _keyLockoutUntil);
+      unlock();
+      return true;
+    }
+    return false;
   }
 
   Future<bool> disableLock(String currentPin) async {
     final valid = await verifyPin(currentPin);
     if (!valid) return false;
 
-    final prefs = await SharedPreferences.getInstance();
     _isEnabled = false;
+    _biometricEnabled = false;
     _pinLength = null;
-    await prefs.setBool(_keyLockEnabled, false);
-    await prefs.remove(_keyPinLength);
+    await _secureStorage.write(key: _keyLockEnabled, value: 'false');
+    await _secureStorage.delete(key: _keyBiometricEnabled);
+    await _secureStorage.delete(key: _keyPinLength);
     await _secureStorage.delete(key: _keyPinHash);
+    await _secureStorage.delete(key: _keyPinHashVersion);
     await _secureStorage.delete(key: _keyPinSalt);
     unlock();
     return true;
@@ -249,13 +359,10 @@ class AppLockService with WidgetsBindingObserver {
         } else {
           final candidateKey = RecoveryService.instance.phraseToKey(normalized);
           final vaultKey = await ks.getVaultKey();
-          if (candidateKey.length == vaultKey.length) {
-            var diff = 0;
-            for (var i = 0; i < candidateKey.length; i++) {
-              diff |= candidateKey[i] ^ vaultKey[i];
-            }
-            matchesVault = diff == 0;
-          }
+          matchesVault = CryptoCore.instance.constantTimeEquals(
+            candidateKey,
+            vaultKey,
+          );
         }
       } else {
         await ks.restoreFromRecoveryPhrase(normalized);
@@ -269,9 +376,8 @@ class AppLockService with WidgetsBindingObserver {
 
     _failedAttempts = 0;
     _lockoutUntil = null;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_keyFailedAttempts);
-    await prefs.remove(_keyLockoutUntil);
+    await _secureStorage.delete(key: _keyFailedAttempts);
+    await _secureStorage.delete(key: _keyLockoutUntil);
 
     await setPin(newPin);
     unlock();
@@ -280,7 +386,9 @@ class AppLockService with WidgetsBindingObserver {
 
   Future<void> setGraceSeconds(int seconds) async {
     _graceSeconds = seconds;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt(_keyGraceSeconds, seconds);
+    await _secureStorage.write(
+      key: _keyGraceSeconds,
+      value: seconds.toString(),
+    );
   }
 }

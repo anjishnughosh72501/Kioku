@@ -1,13 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/sodium_test_helper.dart';
 import 'package:flutter_mobile/core/crypto/crypto_core.dart';
 import 'package:flutter_mobile/core/crypto/key_store.dart';
 import 'package:flutter_mobile/core/services/app_lock_service.dart';
+import 'package:flutter_mobile/core/services/local_settings_service.dart';
 import 'package:flutter_mobile/core/theme/index.dart';
 import 'package:flutter_mobile/features/auth/presentation/screens/recovery_phrase_reveal_screen.dart';
 import 'package:flutter_mobile/features/auth/presentation/screens/recovery_setup_screen.dart';
@@ -21,9 +20,8 @@ void main() {
   });
 
   setUp(() async {
-    SharedPreferences.setMockInitialValues({});
-    FlutterSecureStorage.setMockInitialValues({});
-    AppLockService.instance.resetForTesting();
+    LocalSettingsService.instance.setMockInitialValues({});
+    AppLockService.instance.resetForTesting(storage: InMemorySecureStorage());
     final ks = KeyStore(storage: InMemorySecureStorage())
       ..hasExistingDataOverride = () => false;
     await ks.initialize();

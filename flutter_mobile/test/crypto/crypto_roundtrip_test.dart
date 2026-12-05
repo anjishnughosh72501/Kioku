@@ -6,8 +6,6 @@ import 'package:flutter_mobile/core/crypto/crypto_core.dart';
 import 'package:flutter_mobile/core/crypto/key_store.dart';
 import 'package:flutter_mobile/core/crypto/recovery_service.dart';
 import 'package:flutter_mobile/core/services/app_lock_service.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../helpers/sodium_test_helper.dart';
 
 void main() {
@@ -122,10 +120,8 @@ void main() {
 
   group('P1-8: AppLockService Verification', () {
     test('Setting PIN and verifying matches properly', () async {
-      SharedPreferences.setMockInitialValues({});
-      FlutterSecureStorage.setMockInitialValues({});
-
       final lockService = AppLockService.instance;
+      lockService.resetForTesting(storage: InMemorySecureStorage());
       await lockService.init();
 
       expect(lockService.isEnabled, isFalse);
@@ -175,10 +171,8 @@ void main() {
     });
 
     test('Brute force protection locks out after multiple failed attempts', () async {
-      SharedPreferences.setMockInitialValues({});
-      FlutterSecureStorage.setMockInitialValues({});
-
       final lockService = AppLockService.instance;
+      lockService.resetForTesting(storage: InMemorySecureStorage());
       await lockService.setPin('1234');
 
       for (int i = 0; i < 5; i++) {

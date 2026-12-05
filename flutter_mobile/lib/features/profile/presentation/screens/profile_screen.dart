@@ -5,10 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:flutter_mobile/core/services/app_lock_service.dart';
 import 'package:flutter_mobile/core/services/error_reporter.dart';
+import 'package:flutter_mobile/core/services/local_settings_service.dart';
 import 'package:flutter_mobile/core/theme/index.dart';
 import 'package:flutter_mobile/features/auth/presentation/widgets/username_dialog.dart';
 import 'package:flutter_mobile/main.dart';
@@ -33,8 +33,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   }
 
   Future<void> _loadUsername() async {
-    final prefs = await SharedPreferences.getInstance();
-    final name = prefs.getString(UsernameDialog.prefKey);
+    final name = await LocalSettingsService.instance.getString(UsernameDialog.prefKey);
     if (mounted && name != null && name.trim().isNotEmpty) {
       setState(() => _username = name.trim());
     }
@@ -426,7 +425,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     contentPadding: EdgeInsets.zero,
                     title: Text('App Lock (PIN)', style: TextStyle(color: colors.ink)),
                     subtitle: Text(
-                      lockService.isEnabled ? 'PIN protection is active' : 'Protect your diary with a PIN',
+                      lockService.isEnabled
+                          ? 'PIN protection is active (locks UI; keep an OS screen lock too)'
+                          : 'Protect your diary UI with a PIN',
                       style: TextStyle(color: colors.inkMuted, fontSize: 12),
                     ),
                     value: lockService.isEnabled,
@@ -438,6 +439,34 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       }
                     },
                   ),
+                  if (lockService.isEnabled) ...[
+                    const Divider(),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text('Biometric Unlock', style: TextStyle(color: colors.ink)),
+                      subtitle: Text(
+                        'Allow Face ID / Touch ID / fingerprint to unlock',
+                        style: TextStyle(color: colors.inkMuted, fontSize: 12),
+                      ),
+                      value: lockService.biometricEnabled,
+                      onChanged: (val) async {
+                        if (val) {
+                          final supported = await lockService.canUseBiometrics();
+                          if (!supported) {
+                            if (!context.mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Biometrics are not available on this device.'),
+                              ),
+                            );
+                            return;
+                          }
+                        }
+                        await lockService.setBiometricEnabled(val);
+                        if (mounted) setState(() {});
+                      },
+                    ),
+                  ],
                   const Divider(),
                   ListTile(
                     contentPadding: EdgeInsets.zero,

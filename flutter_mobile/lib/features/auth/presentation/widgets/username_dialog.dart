@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter_mobile/core/services/local_settings_service.dart';
 import 'package:flutter_mobile/core/theme/index.dart';
 import 'package:flutter_mobile/shared/widgets/clay_card.dart';
 
@@ -15,13 +15,13 @@ class UsernameDialog extends StatefulWidget {
   static Future<void> showIfNeeded(BuildContext context) async {
     if (_isShowing) return;
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final alreadyPrompted = prefs.getBool(promptedKey) ?? false;
+      final settings = LocalSettingsService.instance;
+      final alreadyPrompted = await settings.getBool(promptedKey) ?? false;
       if (alreadyPrompted) return;
 
-      final saved = prefs.getString(prefKey);
+      final saved = await settings.getString(prefKey);
       if (saved != null && saved.trim().isNotEmpty) {
-        await prefs.setBool(promptedKey, true);
+        await settings.setBool(promptedKey, true);
         return;
       }
     } catch (_) {}
@@ -59,9 +59,8 @@ class _UsernameDialogState extends State<UsernameDialog> {
   @override
   void initState() {
     super.initState();
-    SharedPreferences.getInstance().then((prefs) {
-      final saved = prefs.getString(UsernameDialog.prefKey) ?? '';
-      if (mounted && saved.isNotEmpty) {
+    LocalSettingsService.instance.getString(UsernameDialog.prefKey).then((saved) {
+      if (mounted && saved != null && saved.isNotEmpty) {
         _controller.text = saved;
       }
     });
@@ -77,12 +76,12 @@ class _UsernameDialogState extends State<UsernameDialog> {
     setState(() => _submitting = true);
     final chosenName = (name ?? _controller.text).trim();
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final settings = LocalSettingsService.instance;
       if (chosenName.isNotEmpty) {
-        await prefs.setString(UsernameDialog.prefKey, chosenName);
+        await settings.setString(UsernameDialog.prefKey, chosenName);
       }
-      await prefs.setBool(UsernameDialog.promptedKey, true);
-      await prefs.setBool('first_startup_completed', true);
+      await settings.setBool(UsernameDialog.promptedKey, true);
+      await settings.setBool('first_startup_completed', true);
     } catch (_) {}
 
     if (!mounted) return;
