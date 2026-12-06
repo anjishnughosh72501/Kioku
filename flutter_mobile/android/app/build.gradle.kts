@@ -18,8 +18,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = JavaVersion.VERSION_17.toString()
+    kotlin {
+        compilerOptions {
+            jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+        }
     }
 
     defaultConfig {
@@ -48,7 +50,7 @@ android {
                 keyPassword = System.getenv("KIOKU_KEY_PASSWORD")
                 storeFile = System.getenv("KIOKU_KEYSTORE_FILE")?.let { path -> file(path) }
                 storePassword = System.getenv("KIOKU_STORE_PASSWORD")
-            } else {
+            } else if (gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }) {
                 throw GradleException(
                     "FATAL: Release signing config missing. Provide android/key.properties or CI secrets (KIOKU_KEY_ALIAS, KIOKU_KEY_PASSWORD, KIOKU_KEYSTORE_FILE, KIOKU_STORE_PASSWORD). Debug key fallback is disabled."
                 )
