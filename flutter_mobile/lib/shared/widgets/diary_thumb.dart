@@ -24,8 +24,6 @@ class DiaryThumb extends ConsumerStatefulWidget {
 }
 
 class _DiaryThumbState extends ConsumerState<DiaryThumb> {
-  static final Map<String, Uint8List> _thumbCache = {};
-
   Uint8List? _bytes;
   bool _isLoading = false;
   String? _loadedEntryId;
@@ -48,15 +46,6 @@ class _DiaryThumbState extends ConsumerState<DiaryThumb> {
     final entry = widget.entry;
     _loadedEntryId = entry.id;
 
-    final cached = _thumbCache[entry.id];
-    if (cached != null) {
-      setState(() {
-        _bytes = cached;
-        _isLoading = false;
-      });
-      return;
-    }
-
     setState(() {
       _bytes = null;
       _isLoading = true;
@@ -66,7 +55,6 @@ class _DiaryThumbState extends ConsumerState<DiaryThumb> {
     ref.read(entryRepositoryProvider).thumbnailBytes(targetId).then((bytes) {
       if (!mounted || _loadedEntryId != targetId) return;
       if (bytes != null && bytes.isNotEmpty) {
-        _thumbCache[targetId] = bytes;
         setState(() {
           _bytes = bytes;
           _isLoading = false;
@@ -76,7 +64,6 @@ class _DiaryThumbState extends ConsumerState<DiaryThumb> {
           ref.read(entryRepositoryProvider).mediaBytes(targetId).then((mBytes) {
             if (!mounted || _loadedEntryId != targetId) return;
             if (mBytes.isNotEmpty) {
-              _thumbCache[targetId] = mBytes;
               setState(() {
                 _bytes = mBytes;
                 _isLoading = false;

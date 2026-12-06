@@ -1,7 +1,7 @@
 name: flutter_mobile
 description: "Kioku - A private, local-only diary of albums"
 publish_to: 'none'
-version: 2.0.0+1
+version: 2.0.0+2
 
 environment:
   sdk: ^3.14.2
