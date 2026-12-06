@@ -10,8 +10,8 @@
 
 <br>
 
-[![Flutter](https://img.shields.io/badge/Flutter-3.41.5-02569B?style=for-the-badge&logo=flutter&logoColor=white)](https://flutter.dev)
-[![Dart](https://img.shields.io/badge/Dart-3.11.3-0175C2?style=for-the-badge&logo=dart&logoColor=white)](https://dart.dev)
+[![Flutter](https://img.shields.io/badge/Flutter-3.50.2-02569B?style=for-the-badge&logo=flutter&logoColor=white)](https://flutter.dev)
+[![Dart](https://img.shields.io/badge/Dart-3.14.2-0175C2?style=for-the-badge&logo=dart&logoColor=white)](https://dart.dev)
 [![E2EE](https://img.shields.io/badge/Security-libsodium-2e7d32?style=for-the-badge&logo=shield)](https://libsodium.gitbook.io/)
 [![Riverpod](https://img.shields.io/badge/Riverpod-2.6-7F52FF?style=for-the-badge)](https://riverpod.dev)
 [![License](https://img.shields.io/badge/License-MIT-amber?style=for-the-badge)](LICENSE)
@@ -26,30 +26,38 @@ Most photo apps are built around cloud accounts, feeds, and third-party servers.
 
 **Kioku** is an **offline, local-only encrypted diary** stored directly on your device:
 
-- **Offline & Local-Only**: No user accounts, no remote servers, no cloud sync, no analytics, and no ads. Your diary stays on your phone.
-- **On-Device Encryption with libsodium**: Photos, videos, thumbnails, captions, and stories are encrypted on-device using `libsodium` (`crypto_secretstream` with `XChaCha20-Poly1305` for media streams and `crypto_secretbox` for entry details).
+- **Offline & Local-Only**: No user accounts, no remote servers, no cloud sync, no analytics, and no ads. Release Android builds explicitly strip `android.permission.INTERNET`, and font fetching is disabled at runtime (`Inter` is bundled in app assets).
+- **On-Device Encryption with libsodium**: Photos, videos, thumbnails, captions, stories, album titles, file names, and entry dates are encrypted on-device using `libsodium` (`crypto_secretstream` with `XChaCha20-Poly1305` for media streams and `crypto_secretbox` for metadata/text).
 - **Japanese Stationery Aesthetic**: Warm cream papers, washi tapes, hanko stamps, and soft claymorphic cards in both **Coffee Light** and **Forest Dark** themes.
-
-> **Important Security Note (Current Status):**
-> - Media payloads, thumbnails, captions, and stories are encrypted on-device.
-> - Album titles, file names, entry dates, and media types are currently stored in the local SQLite database (`diary.db`) without database-level encryption.
-> - Backup/export to an external encrypted archive is not yet implemented in this version. See `PLAN.md` for upcoming hardening phases.
 
 ---
 
-## 🌿 Current Features
+## 🌿 Features
 
 ### 🌸 Stationery UI & Themes
-- **Coffee Light & Forest Dark**: Tactile claymorphic cards, washi tape accents, and hanko stamps.
-- **Feed, Albums & Flashbacks**: Browse chronological entries, organize memories into albums (create, rename, delete, set cover), and revisit memories via **On This Day**, **Last Month**, and **Recent** flashbacks.
-- **Media Capture & Bulk Import**: Add photos or videos from your library or camera, import multiple items at once, and fill in dates, captions, and stories either inline or via the **Fill in Details** workflow.
+- **Coffee Light & Forest Dark**: Tactile claymorphic cards, washi tape accents, and hanko stamps, tested for contrast and up to `2.5x` accessibility text scaling.
+- **Feed, Albums & Flashbacks**: Paginated chronological feed (`EntryCursor`), album organization (create, rename, delete, set cover), and **On This Day**, **Last Month**, and **Recent** flashbacks.
+- **Media Capture & Bulk Import**: Add photos or videos from your library or camera (with Android `retrieveLostData` recovery), bulk import multiple items, and edit dates, captions, and stories either inline or via **Fill in Details**.
 
-### 🛡️ Cryptographic Design & App Lock
+### 🛡️ Cryptographic Design, App Lock & Privacy
+- **Key Hierarchy v2**: A random 256-bit `vaultKey` is wrapped separately by:
+  1. A `deviceKey` stored in platform secure storage (`EncryptedSharedPreferences` / Android Keystore, and iOS Keychain with `first_unlock_this_device`), and
+  2. A `recoveryKey` derived from your 24-word BIP-39 recovery phrase.
 - **libsodium Primitives**:
-  - `crypto_secretstream` (`XChaCha20-Poly1305`) for chunked streaming encryption of photos, videos, and thumbnails.
-  - `crypto_secretbox` (`XSalsa20-Poly1305`) for entry captions and stories.
-- **Key Storage**: Master key material is stored in platform secure storage (`flutter_secure_storage` using Android `EncryptedSharedPreferences` and iOS Keychain) and derived from a 24-word BIP-39 mnemonic phrase.
-- **App Lock**: Local PIN lock with progressive brute-force lockout protection.
+  - `crypto_secretstream` (`XChaCha20-Poly1305`) for atomic, chunked streaming encryption of photos, videos, and thumbnails (`EncryptedEnvelopeV2`).
+  - `crypto_secretbox` (`XSalsa20-Poly1305`) for encrypted database columns (`Albums.nameEnc`, `Entries.fileNameEnc`, `Entries.diaryDateEnc`, `Entries.capturedAtEnc`, `captionEnc`, `storyEnc`).
+  - `crypto_pwhash` (`Argon2id`) + constant-time comparison for 4–6 digit PINs, with persistent lockout state in secure storage and optional biometric unlock (`local_auth`).
+- **Recovery Phrase Flow**: Setup confirmation step during onboarding and an authenticated reveal screen in Settings.
+- **Screen & Cache Hardening**:
+  - `FLAG_SECURE` on Android and blur overlay on iOS `SceneDelegate` to hide diary contents in the app switcher.
+  - iOS `Documents/Kioku` is excluded from iCloud/iTunes device backups.
+  - Decrypted video playback uses a private `kioku_video_cache` directory deleted on close, on lock, and at startup; picker/camera temp copies are deleted after encryption and swept on startup.
+  - **Delete All Data** in Settings permanently erases all local entries, albums, media files, caches, settings, and cryptographic keys.
+
+### 💾 Encrypted Backup & Restore
+- **Streamed `.kiokubak` Archives**: Export all albums, entries, and media into a single versioned, authenticated, streamed file via the system file picker, with progress and cancellation.
+- **Cross-Device Recovery**: Backups are keyed from your 24-word BIP-39 recovery phrase (`BLAKE2b` keyed hash + random salt + `crypto_secretstream`) and can be restored from **Onboarding** or **Settings → Backup & Restore**.
+- **Atomic Two-Phase Import**: Archives are fully authenticated, validated (including strict path-traversal rejection), and staged before any live vault data is replaced.
 
 ---
 
@@ -57,20 +65,24 @@ Most photo apps are built around cloud accounts, feeds, and third-party servers.
 
 ```text
 Kioku/
-├── flutter_mobile/                  # Flutter mobile client
-│   ├── android/                     # Android project configuration
-│   ├── ios/                         # iOS project configuration
+├── .github/workflows/ci.yml         # Analyze, test, secret/dependency scan, release AAB
+├── docs/
+│   └── STORE_LISTING_AND_DATA_SAFETY.md
+├── flutter_mobile/                  # Flutter Android & iOS client (io.github.anjishnughosh72501.kioku)
+│   ├── android/                     # Android config (targetSdk 36, FLAG_SECURE, release manifest)
+│   ├── ios/                         # iOS config (PrivacyInfo.xcprivacy, SceneDelegate cover)
+│   ├── assets/fonts/                # Bundled Inter variable font
 │   ├── lib/
-│   │   ├── core/                    # Crypto, database (Drift), models, repositories, services
+│   │   ├── core/                    # Crypto, Drift DB (v2), models, repositories, services
 │   │   ├── features/                # Auth, feed, albums, flashbacks, upload, media_viewer, profile
 │   │   ├── shared/                  # Design system & reusable widgets
 │   │   ├── app_router.dart          # GoRouter navigation
 │   │   └── main.dart                # App bootstrap
-│   └── test/                        # Unit and widget tests
+│   └── test/                        # Unit, widget, foundation, integration & quality tests
 ├── releases/                        # Release notes and tester notices
-├── assets/                          # App logo
-├── start.py                         # Local development & build helper
+├── PRIVACY_POLICY.md                # Draft privacy policy
 ├── TERMS_OF_SERVICE.md              # Terms of Service
+├── start.py                         # Local development helper
 └── LICENSE                          # MIT License
 ```
 
@@ -80,9 +92,9 @@ Kioku/
 
 ### Prerequisites
 
-- **Flutter SDK**: `3.41.5` (Dart `3.11.3`)
-- **Android SDK / Xcode** (for mobile builds)
-- **libsodium** (for running crypto unit tests on desktop hosts: `libsodium-dev` on Ubuntu/Debian, `brew install libsodium` on macOS, or `libsodium.dll` on Windows)
+- **Flutter SDK**: `3.50.2` (Dart `3.14.2`)
+- **Android SDK / Xcode** (for mobile builds; release Android builds require `android/key.properties` or CI signing secrets)
+- **libsodium** (for running crypto tests on desktop hosts: `libsodium-dev` on Ubuntu/Debian, `brew install libsodium` on macOS, or `libsodium.dll` on Windows)
 
 ### Running Tests & Analysis
 
@@ -95,7 +107,7 @@ flutter pub get
 # Run static analysis
 flutter analyze --no-fatal-infos
 
-# Run unit and widget tests
+# Run unit, widget, integration, and quality tests
 flutter test
 ```
 
@@ -106,4 +118,4 @@ cd flutter_mobile
 flutter run
 ```
 
-See [releases/README.md](releases/README.md) for release distribution status and tester notices.
+See [releases/README.md](releases/README.md) for release distribution status and tester notices, and [docs/STORE_LISTING_AND_DATA_SAFETY.md](docs/STORE_LISTING_AND_DATA_SAFETY.md) for release signing and store submission steps.
