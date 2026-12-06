@@ -19,10 +19,7 @@
 [![License](https://img.shields.io/badge/License-MIT-amber?style=for-the-badge)](LICENSE)
 [![Download APK](https://img.shields.io/badge/Download-APK_v1.0_Beta-E06D53?style=for-the-badge&logo=android&logoColor=white)](releases/v1-releaseBeta.apk)
 
-<p align="center">
-  <a href="releases/v1-releaseBeta.apk"><b>👉 Download Android APK (Release v1.0-beta)</b></a> · 
-  <a href="releases/README.md">Release Notes & Checksums</a>
-</p>
+
 
 </div>
 
