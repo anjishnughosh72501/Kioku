@@ -1,7 +1,7 @@
 /// Typed domain exceptions for Kioku local-first & P2P operations.
 library;
 
-sealed class KiokuException implements Exception {
+abstract class KiokuException implements Exception {
   final String message;
   final Object? cause;
 

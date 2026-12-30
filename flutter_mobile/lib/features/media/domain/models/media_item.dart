@@ -1,7 +1,7 @@
 /// Logical media item stored in a library, independent of physical variants.
 library;
 
-import '../../variants/domain/models/variant_models.dart';
+import '../../../variants/domain/models/variant_models.dart';
 
 class MediaItem {
   final String id;

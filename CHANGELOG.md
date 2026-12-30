@@ -61,3 +61,10 @@
 - Added `TESTING.md` with honest executed vs. pending automated and physical Android device test matrices.
 - Updated `README.md` to reflect the hybrid local-first P2P shared memories architecture, setup commands, and Cloudflare/STUN constraints.
 - Final backend verification: `npm test` — **13/13 passed** (Node v22.24.0).
+
+### Verification Fixes (Post-Toolchain Install)
+- Fixed relative import depth in `flutter_mobile/lib/features/media/domain/models/media_item.dart` (`../../variants/` → `../../../variants/`).
+- Changed `KiokuException` in `flutter_mobile/lib/core/errors/app_exceptions.dart` from `sealed` to `abstract` so feature libraries can subclass it (`TransferCancelledException`).
+- Installed Flutter `3.50.2` (Dart `3.14.2`), Temurin Java `17.0.21.1`, Android SDK `36.0.0`, and `libsodium.dll` `1.0.20`.
+- Executed `flutter analyze --no-fatal-infos`: **0 errors**.
+- Executed `flutter test`: **98/98 passed**.

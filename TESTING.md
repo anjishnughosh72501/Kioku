@@ -19,18 +19,19 @@ Last run: **13 passed, 0 failed**
 
 ---
 
-## 2. Automated Tests — Written, Pending Local Flutter SDK
+## 2. Automated Tests — Flutter Client (`flutter_mobile/` — Flutter `3.50.2`, Dart `3.14.2`)
 
-> **Environment blocker:** `flutter` / `dart` SDK (`3.50.2`) is not currently in `PATH` on this Windows machine. Run `cd flutter_mobile && flutter analyze --no-fatal-infos && flutter test` once installed.
+- **`flutter analyze --no-fatal-infos`:** **0 errors** (info-level hints only)
+- **`flutter test` (with `libsodium.dll` 1.0.20 x64):** **98 passed, 0 failed**
 
 | Test File | Coverage | Status |
 |---|---|---|
-| `test/foundations/phase1_local_first_foundation_test.dart` | `LocalStoragePaths` separation, path-traversal guard, temp sweep, idempotent personal library, SHA-256 dedup, reference-safe local removal, missing-file error handling, `ALWAYS_ASK` default policy, disk storage breakdown | **NOT YET EXECUTED** |
-| `test/foundations/phase2_quality_variants_test.dart` | EXIF/GPS strip defaults, byte-for-byte `ORIGINAL` preservation (`.heic`), independent `LOW`/`REGULAR`/`ORIGINAL` hashes & sizes, failure isolation, RAW/unsupported/video handling, guarded `replaceLocalVariant` | **NOT YET EXECUTED** |
-| `test/foundations/phase4_p2p_transfer_test.dart` | Loopback chunked transfer, SHA-256 verification, atomic rename, chunk-offset resume from `.part` file, corrupted-chunk rejection | **NOT YET EXECUTED** |
-| `test/foundations/phase5_sync_operations_test.dart` | Idempotent append-only `sync_operations` replay, unsynced queue tracking, deterministic conflict resolution | **NOT YET EXECUTED** |
-| `test/foundations/phase6_replication_engine_test.dart` | Variant-level replication matrix (uploader offline, Member B holds `LOW`, Member C holds `REGULAR`, Member D holds none), unverified `AVAILABLE` rejection, `MvpEntitlementService` | **NOT YET EXECUTED** |
-| Existing 25 test files (`test/crypto/`, `test/foundations/`, `test/widgets/`, `test/integration/`, `test/quality/`) | Prior vault/UI/crypto suite | **NOT YET EXECUTED IN THIS SESSION** |
+| `test/foundations/phase1_local_first_foundation_test.dart` | `LocalStoragePaths` separation, path-traversal guard, temp sweep, idempotent personal library, SHA-256 dedup, reference-safe local removal, missing-file error handling, `ALWAYS_ASK` default policy, disk storage breakdown | **PASSED** |
+| `test/foundations/phase2_quality_variants_test.dart` | EXIF/GPS strip defaults, byte-for-byte `ORIGINAL` preservation (`.heic`), independent `LOW`/`REGULAR`/`ORIGINAL` hashes & sizes, failure isolation, RAW/unsupported/video handling, guarded `replaceLocalVariant` | **PASSED** |
+| `test/foundations/phase4_p2p_transfer_test.dart` | Loopback chunked transfer, SHA-256 verification, atomic rename, chunk-offset resume from `.part` file, corrupted-chunk rejection | **PASSED** |
+| `test/foundations/phase5_sync_operations_test.dart` | Idempotent append-only `sync_operations` replay, unsynced queue tracking, deterministic conflict resolution | **PASSED** |
+| `test/foundations/phase6_replication_engine_test.dart` | Variant-level replication matrix (uploader offline, Member B holds `LOW`, Member C holds `REGULAR`, Member D holds none), unverified `AVAILABLE` rejection, `MvpEntitlementService` | **PASSED** |
+| Existing 25 test files (`test/crypto/`, `test/foundations/`, `test/widgets/`, `test/integration/`, `test/quality/`) | Prior vault/UI/crypto suite (including 5,000-entry scale & 32 MB stream tests) | **PASSED** |
 
 ---
 
