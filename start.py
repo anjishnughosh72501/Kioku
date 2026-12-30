@@ -48,8 +48,8 @@ ANDROID_SDK = (
 ADB = shutil.which("adb") or os.path.join(ANDROID_SDK, "platform-tools", "adb.exe" if os.name == "nt" else "adb")
 EMULATOR = shutil.which("emulator") or os.path.join(ANDROID_SDK, "emulator", "emulator.exe" if os.name == "nt" else "emulator")
 DEFAULT_AVD_NAME = "Pixel_7_API_34"
-FLUTTER_APP_PACKAGE = "com.kioku.app"
-FLUTTER_APP_ACTIVITY = "com.kioku.app.MainActivity"
+FLUTTER_APP_PACKAGE = "io.github.anjishnughosh72501.kioku"
+FLUTTER_APP_ACTIVITY = "io.github.anjishnughosh72501.kioku.MainActivity"
 FLUTTER = "flutter"
 
 
@@ -62,6 +62,7 @@ def find_flutter():
 
     parent = os.path.dirname(ROOT)
     candidates = [
+        os.path.join(os.path.expanduser("~"), "flutter", "bin", "flutter.bat" if os.name == "nt" else "flutter"),
         os.path.join(parent, "Scrollit", "flutter", "bin", "flutter.bat" if os.name == "nt" else "flutter"),
         os.path.join(parent, "flutter", "bin", "flutter.bat" if os.name == "nt" else "flutter"),
         os.path.join(ROOT, "flutter", "bin", "flutter.bat" if os.name == "nt" else "flutter"),
@@ -106,6 +107,15 @@ def configure_environment():
             paths_to_add.append(platform_tools)
         if os.path.exists(emulator_dir) and emulator_dir not in os.environ.get("PATH", ""):
             paths_to_add.append(emulator_dir)
+
+    if not os.environ.get("JAVA_HOME"):
+        jdk_candidate = os.path.join(os.path.expanduser("~"), "jdk-17")
+        if os.path.exists(jdk_candidate):
+            os.environ["JAVA_HOME"] = jdk_candidate
+    if os.environ.get("JAVA_HOME"):
+        java_bin = os.path.join(os.environ["JAVA_HOME"], "bin")
+        if os.path.exists(java_bin) and java_bin not in os.environ.get("PATH", ""):
+            paths_to_add.append(java_bin)
 
     flutter_bin = find_flutter()
     if flutter_bin:

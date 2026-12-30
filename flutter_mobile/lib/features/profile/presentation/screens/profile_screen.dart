@@ -226,7 +226,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
   Future<void> _handleExportBackup(BuildContext context, AppColors colors) async {
     String? phrase = await KeyStore.instance.getRecoveryPhrase();
-    if (phrase == null || !RecoveryService.instance.validatePhrase(phrase)) {
+    if (!RecoveryService.instance.validatePhrase(phrase)) {
       if (!context.mounted) return;
       phrase = await _promptRecoveryPhraseDialog(
         context,

@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:flutter_mobile/core/crypto/key_store.dart';
+import 'package:flutter_mobile/core/services/error_reporter.dart';
 import 'package:flutter_mobile/core/services/local_settings_service.dart';
 import 'package:flutter_mobile/core/theme/index.dart';
 import 'package:flutter_mobile/shared/widgets/clay_card.dart';
@@ -62,6 +63,12 @@ class _RecoverySetupScreenState extends ConsumerState<RecoverySetupScreen> {
   }
 
   Future<void> _loadPhrase() async {
+    if (mounted) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       await KeyStore.instance.initialize();
       final phrase = await KeyStore.instance.getRecoveryPhrase();
@@ -78,11 +85,16 @@ class _RecoverySetupScreenState extends ConsumerState<RecoverySetupScreen> {
           _error = 'Could not load 24-word recovery phrase.';
         }
       });
-    } catch (_) {
+    } catch (e, st) {
+      ErrorReporter.instance.recordError(
+        e.toString(),
+        st,
+        context: 'RecoverySetupScreen._loadPhrase',
+      );
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = 'Could not initialize vault recovery phrase.';
+        _error = 'Could not initialize vault recovery phrase: $e';
       });
     }
   }
@@ -178,6 +190,14 @@ class _RecoverySetupScreenState extends ConsumerState<RecoverySetupScreen> {
         const SizedBox(height: AppTheme.spacingMd),
         if (_error != null) ...[
           Text(_error!, style: TextStyle(color: colors.danger)),
+          const SizedBox(height: AppTheme.spacingSm),
+          if (_words.length != 24)
+            ClayButton(
+              label: 'Retry',
+              icon: const Icon(Icons.refresh_rounded, size: 18),
+              variant: ClayButtonVariant.secondary,
+              onPressed: _loadPhrase,
+            ),
           const SizedBox(height: AppTheme.spacingMd),
         ],
         ClayCard(
