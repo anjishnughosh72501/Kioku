@@ -23,6 +23,10 @@ import 'features/media_viewer/presentation/screens/photo_viewer_screen.dart';
 import 'features/media_viewer/presentation/screens/video_player_screen.dart';
 import 'features/albums/presentation/screens/albums_screen.dart';
 import 'features/albums/presentation/screens/album_detail_screen.dart';
+import 'features/downloads/presentation/screens/downloads_screen.dart';
+import 'features/downloads/presentation/screens/storage_manager_screen.dart';
+import 'features/friends/presentation/screens/friends_screen.dart';
+import 'features/libraries/presentation/screens/libraries_screen.dart';
 
 /// Global root navigator key for dialogs and notifications
 final rootNavigatorKey = GlobalKey<NavigatorState>();
@@ -208,6 +212,38 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             },
           );
         },
+      ),
+      GoRoute(
+        path: '/storage',
+        name: 'storage',
+        pageBuilder: (context, state) => buildPushTransitionPage(
+          key: state.pageKey,
+          child: const StorageManagerScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/downloads',
+        name: 'downloads',
+        pageBuilder: (context, state) => buildPushTransitionPage(
+          key: state.pageKey,
+          child: const DownloadsScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/friends',
+        name: 'friends',
+        pageBuilder: (context, state) => buildPushTransitionPage(
+          key: state.pageKey,
+          child: const FriendsScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/libraries',
+        name: 'libraries',
+        pageBuilder: (context, state) => buildPushTransitionPage(
+          key: state.pageKey,
+          child: const LibrariesScreen(),
+        ),
       ),
       GoRoute(
         path: '/media/:id',

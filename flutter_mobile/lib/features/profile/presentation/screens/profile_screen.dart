@@ -821,6 +821,70 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             ),
             const SizedBox(height: AppTheme.spacingMd),
 
+            // Libraries Card
+            ClayCard(
+              padding: EdgeInsets.zero,
+              child: ListTile(
+                leading: Icon(Icons.folder_shared_outlined, color: colors.primary),
+                title: Text('Shared Libraries', style: TextStyle(color: colors.ink)),
+                subtitle: Text(
+                  'Create and manage personal and shared photo libraries',
+                  style: TextStyle(color: colors.inkMuted, fontSize: 12),
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => context.push('/libraries'),
+              ),
+            ),
+            const SizedBox(height: AppTheme.spacingMd),
+
+            // Friends Card
+            ClayCard(
+              padding: EdgeInsets.zero,
+              child: ListTile(
+                leading: Icon(Icons.group_outlined, color: colors.primary),
+                title: Text('Friends', style: TextStyle(color: colors.ink)),
+                subtitle: Text(
+                  'Connect with friends using friend codes and invitations',
+                  style: TextStyle(color: colors.inkMuted, fontSize: 12),
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => context.push('/friends'),
+              ),
+            ),
+            const SizedBox(height: AppTheme.spacingMd),
+
+            // Downloads Card
+            ClayCard(
+              padding: EdgeInsets.zero,
+              child: ListTile(
+                leading: Icon(Icons.swap_vert_rounded, color: colors.primary),
+                title: Text('Downloads & Transfers', style: TextStyle(color: colors.ink)),
+                subtitle: Text(
+                  'Track active, queued, and completed peer-to-peer transfers',
+                  style: TextStyle(color: colors.inkMuted, fontSize: 12),
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => context.push('/downloads'),
+              ),
+            ),
+            const SizedBox(height: AppTheme.spacingMd),
+
+            // Storage & Downloads Card
+            ClayCard(
+              padding: EdgeInsets.zero,
+              child: ListTile(
+                leading: Icon(Icons.storage_rounded, color: colors.primary),
+                title: Text('Storage & Downloads', style: TextStyle(color: colors.ink)),
+                subtitle: Text(
+                  'View app storage usage and download quality preferences',
+                  style: TextStyle(color: colors.inkMuted, fontSize: 12),
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => context.push('/storage'),
+              ),
+            ),
+            const SizedBox(height: AppTheme.spacingMd),
+
             // Backup & Restore Card
             ClayCard(
               child: Column(

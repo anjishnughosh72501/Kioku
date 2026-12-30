@@ -17,6 +17,7 @@ import 'package:flutter_mobile/core/services/backup_service.dart';
 import 'package:flutter_mobile/core/services/error_reporter.dart';
 import 'package:flutter_mobile/core/services/local_settings_service.dart';
 import 'package:flutter_mobile/core/services/temp_cache_service.dart';
+import 'package:flutter_mobile/core/storage/local_storage_paths.dart';
 import 'package:flutter_mobile/features/auth/presentation/screens/app_lock_screen.dart';
 import 'package:flutter_mobile/features/media_viewer/presentation/screens/video_player_screen.dart';
 
@@ -48,6 +49,12 @@ void main() async {
     await TempCacheService.clearCacheAtStartup();
     await VideoPlayerScreen.sweepStaleTempVideos();
     await BackupService.sweepStaleRestoreStagingAtDefaultRoot();
+    try {
+      final storagePaths = await LocalStoragePaths.resolve();
+      await storagePaths.sweepTempTransfers();
+    } catch (_) {
+      // Non-fatal: app storage directories will be initialized on first repository use.
+    }
     AppLockService.instance.onLock = VideoPlayerScreen.sweepStaleTempVideos;
     await AppLockService.instance.init();
     try {

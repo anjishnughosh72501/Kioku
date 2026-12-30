@@ -1,0 +1,21 @@
+name = "kioku-api"
+main = "src/index.ts"
+compatibility_date = "2026-01-01"
+
+# IMPORTANT: Kioku never stores media bytes in Cloudflare.
+# Do NOT add [[r2_buckets]] or any central media storage binding.
+
+[[d1_databases]]
+binding = "DB"
+database_name = "kioku-metadata"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+migrations_dir = "db/migrations"
+
+# Durable Object for ephemeral WebRTC SDP/ICE signalling (never relays media bytes).
+[[durable_objects.bindings]]
+name = "SIGNALLING_ROOM"
+class_name = "SignallingRoom"
+
+[[migrations]]
+tag = "v1"
+new_classes = ["SignallingRoom"]

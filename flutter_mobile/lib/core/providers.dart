@@ -12,9 +12,28 @@ import 'package:flutter_mobile/core/models/diary_entry.dart';
 import 'package:flutter_mobile/core/models/entry_cursor.dart';
 import 'package:flutter_mobile/core/repositories/entry_repository.dart';
 import 'package:flutter_mobile/core/repositories/entry_repository_impl.dart';
+import 'package:flutter_mobile/core/networking/kioku_api_client.dart';
 import 'package:flutter_mobile/core/services/backup_service.dart';
 import 'package:flutter_mobile/core/services/local_settings_service.dart';
 import 'package:flutter_mobile/features/auth/presentation/widgets/username_dialog.dart';
+import 'package:flutter_mobile/features/downloads/domain/models/download_models.dart';
+import 'package:flutter_mobile/features/friends/data/friends_api_client.dart';
+import 'package:flutter_mobile/features/friends/domain/models/friend_models.dart';
+import 'package:flutter_mobile/features/friends/domain/repositories/friends_repository.dart';
+import 'package:flutter_mobile/features/libraries/data/local_library_repository_impl.dart';
+import 'package:flutter_mobile/features/libraries/domain/models/library_models.dart';
+import 'package:flutter_mobile/features/libraries/domain/repositories/library_repository.dart';
+import 'package:flutter_mobile/features/media/data/local_media_repository_impl.dart';
+import 'package:flutter_mobile/features/settings/domain/services/entitlement_service.dart';
+import 'package:flutter_mobile/features/synchronization/data/local_sync_repository_impl.dart';
+import 'package:flutter_mobile/features/synchronization/domain/repositories/sync_repository.dart';
+import 'package:flutter_mobile/features/transfers/data/local_transfer_repository_impl.dart';
+import 'package:flutter_mobile/features/transfers/domain/models/transfer_models.dart';
+import 'package:flutter_mobile/features/transfers/domain/repositories/transfer_repository.dart';
+import 'package:flutter_mobile/features/media/domain/models/media_item.dart';
+import 'package:flutter_mobile/features/media/domain/repositories/local_media_repository.dart';
+import 'package:flutter_mobile/features/variants/data/variant_generation_service_impl.dart';
+import 'package:flutter_mobile/features/variants/domain/services/variant_generation_service.dart';
 
 final databaseProvider = Provider<AppDatabase>((ref) {
   final db = AppDatabase();
@@ -320,4 +339,77 @@ final flashbacksProvider = FutureProvider<List<FlashbackSetData>>((ref) async {
     ));
   }
   return sets;
+});
+
+// ===== Phase 1: Local-First Library, Media Variant & Storage Providers =====
+
+final libraryRepositoryProvider = Provider<LibraryRepository>((ref) {
+  final db = ref.watch(databaseProvider);
+  final keyStore = ref.watch(keyStoreProvider);
+  final repo = LocalLibraryRepositoryImpl(database: db, keyStore: keyStore);
+  ref.onDispose(repo.dispose);
+  return repo;
+});
+
+final localMediaRepositoryProvider = Provider<LocalMediaRepository>((ref) {
+  final db = ref.watch(databaseProvider);
+  final keyStore = ref.watch(keyStoreProvider);
+  final repo = LocalMediaRepositoryImpl(database: db, keyStore: keyStore);
+  ref.onDispose(repo.dispose);
+  return repo;
+});
+
+final librariesProvider = StreamProvider<List<Library>>((ref) {
+  return ref.watch(libraryRepositoryProvider).watchLibraries();
+});
+
+final mediaItemsProvider = StreamProvider.family<List<MediaItem>, String>((ref, libraryId) {
+  return ref.watch(localMediaRepositoryProvider).watchMediaItems(libraryId: libraryId);
+});
+
+final storageBreakdownProvider = FutureProvider.autoDispose<StorageBreakdown>((ref) {
+  return ref.watch(localMediaRepositoryProvider).computeStorageBreakdown();
+});
+
+final downloadPreferencesProvider =
+    FutureProvider.autoDispose.family<DownloadPreferences, String>((ref, scope) {
+  return ref.watch(localMediaRepositoryProvider).getDownloadPreferences(scope: scope);
+});
+
+final variantGenerationServiceProvider = Provider<VariantGenerationService>((ref) {
+  return VariantGenerationServiceImpl();
+});
+
+final kiokuApiClientProvider = Provider<KiokuApiClient>((ref) {
+  final secureStorage = FlutterSecureStorageWrapper();
+  return KiokuApiClient(
+    readToken: () => secureStorage.read(key: 'kioku_session_token'),
+  );
+});
+
+final friendsRepositoryProvider = Provider<FriendsRepository>((ref) {
+  return FriendsApiClient(ref.watch(kiokuApiClientProvider));
+});
+
+final friendRelationshipsProvider =
+    FutureProvider.autoDispose<List<FriendshipRecord>>((ref) {
+  return ref.watch(friendsRepositoryProvider).listRelationships();
+});
+
+final syncRepositoryProvider = Provider<SyncRepository>((ref) {
+  return LocalSyncRepositoryImpl(ref.watch(databaseProvider));
+});
+
+final transferRepositoryProvider = Provider<TransferRepository>((ref) {
+  final repo = LocalTransferRepositoryImpl(ref.watch(databaseProvider));
+  ref.onDispose(repo.dispose);
+  return repo;
+});
+
+final transferJobsProvider = StreamProvider<List<TransferJob>>((ref) {
+  return ref.watch(transferRepositoryProvider).watchTransferJobs();
+});
+
+final entitlementServiceProvider = Provider<EntitlementService>((ref) {
+  return const MvpEntitlementService();
 });

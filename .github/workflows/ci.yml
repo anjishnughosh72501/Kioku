@@ -64,13 +64,17 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: Dependency audit (offline invariant)
+      - name: Architecture audit (no central media storage / no analytics)
         working-directory: flutter_mobile
         run: |
           flutter pub get
           flutter pub deps --no-dev
-          if flutter pub deps --no-dev | grep -E '^\W*(http|dio|firebase_|google_mobile_ads|sentry|amplitude|mixpanel)\b'; then
-            echo "ERROR: Disallowed network or analytics dependency detected!"
+          if flutter pub deps --no-dev | grep -E '^\W*(firebase_|google_mobile_ads|sentry|amplitude|mixpanel)\b'; then
+            echo "ERROR: Disallowed analytics/ad dependency detected!"
+            exit 1
+          fi
+          if [ -f ../backend/wrangler.toml ] && grep -E '^\[\[r2_buckets\]\]' ../backend/wrangler.toml; then
+            echo "ERROR: R2 bucket binding detected! Kioku must never centrally store media."
             exit 1
           fi
           flutter pub outdated --no-transitive || true

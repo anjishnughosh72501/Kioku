@@ -24,11 +24,12 @@ class WipeService {
     final ks = keyStore ?? KeyStore.instance;
     final lock = lockService ?? AppLockService.instance;
 
-    // 1. Wipe database tables
+    // 1. Wipe database tables (v1/v2 + v3 local-first/P2P tables)
     await database.transaction(() async {
       await database.delete(database.entries).go();
       await database.delete(database.albums).go();
       await database.delete(database.appSettings).go();
+      await database.clearV3Tables();
     });
 
     // 2. Wipe vault and any staging/legacy directories under Kioku/
